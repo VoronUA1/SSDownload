@@ -240,13 +240,11 @@ fn run_inspection(
     if request.live_from_start {
         command_args.push("--live-from-start".into());
     }
-    // Mirrors the download-phase compatibility retry: generic:impersonate
-    // covers only metadata of the generic extractor, so a bot-protected
-    // origin that rejects the first attempt gets exactly one retry with the
-    // tool's default impersonation client.
+    // The download phase goes through the same clients in the same order.
+    let clients = clients_for(&request.headers);
     let mut captured = run_ytdlp_capture(
         yt_dlp,
-        &command_args,
+        &with_client(&command_args, clients[0]),
         &mut secrets.config,
         &mut secrets.redactions,
         INSPECT_TIMEOUT,
@@ -267,7 +265,7 @@ fn run_inspection(
         recheck_plugin_dirs(&mut command_args, plugins.as_ref());
         captured = run_ytdlp_capture(
             yt_dlp,
-            &command_args,
+            &with_client(&command_args, clients[0]),
             &mut secrets.config,
             &mut secrets.redactions,
             INSPECT_TIMEOUT,
@@ -276,14 +274,17 @@ fn run_inspection(
         )?;
     }
     secrets.redact_jar();
-    if !captured.status.success() && is_forbidden(&captured.stderr) {
+    for client in &clients[1..] {
+        if captured.status.success() || !is_forbidden(&captured.stderr) {
+            break;
+        }
         recheck_plugin_dirs(&mut command_args, plugins.as_ref());
-        let mut retried_args = command_args.clone();
-        retried_args.extend(["--impersonate".into(), "".into()]);
-        secrets.impersonate();
+        if *client == Client::Impersonated {
+            secrets.impersonate();
+        }
         captured = run_ytdlp_capture(
             yt_dlp,
-            &retried_args,
+            &with_client(&command_args, *client),
             &mut secrets.config,
             &mut secrets.redactions,
             INSPECT_TIMEOUT,
@@ -1033,7 +1034,7 @@ fn attempt(
     };
     let mut completed_files = HashSet::new();
     let mut last_path = None;
-    let mut compatibility_retry = reconnects.as_browser;
+    let clients = clients_for(&request.headers);
     let mut impersonates = false;
     let mut fragment_restarts = 0u32;
     let mut stall_restarts = 0u32;
@@ -1059,14 +1060,13 @@ fn attempt(
                 "The download was paused"
             ));
         }
-        let mut args = base_args.clone();
-        if compatibility_retry {
-            args.extend(["--impersonate".into(), "".into()]);
-            if !std::mem::replace(&mut impersonates, true) {
-                secrets.impersonate();
-                if let Some(source_info) = &source_info {
-                    forget_analysis_browser(&source_info.info_path, &request.headers)?;
-                }
+        let client = clients[reconnects.refused_clients];
+        let may_change_client = reconnects.refused_clients + 1 < clients.len();
+        let mut args = with_client(&base_args, client);
+        if client == Client::Impersonated && !std::mem::replace(&mut impersonates, true) {
+            secrets.impersonate();
+            if let Some(source_info) = &source_info {
+                forget_analysis_browser(&source_info.info_path, &request.headers)?;
             }
         }
         args.extend([
@@ -1149,7 +1149,7 @@ fn attempt(
         if let Some(run) = live_run.as_ref().filter(|_| may_go_on && !request.playlist) {
             let bytes = recorded_bytes(&output_plan.workspace, false);
             let stderr = running.stderr_text();
-            let refused = bytes == earlier_bytes && !compatibility_retry && is_forbidden(&stderr);
+            let refused = bytes == earlier_bytes && may_change_client && is_forbidden(&stderr);
             if bytes > 0 && !refused {
                 let visible = non_debug_lines(&stderr);
                 let lines = visible.lines().collect::<Vec<_>>();
@@ -1293,22 +1293,23 @@ fn attempt(
                     } else {
                         stderr
                     };
-                    // generic:impersonate covers only metadata, not media requests.
-                    // Retry the identical selection once, preserving context and partial files.
-                    if !compatibility_retry && is_forbidden(&error) && completed_files.is_empty() {
-                        compatibility_retry = true;
-                        reconnects.as_browser = true;
-                        progress(TransferProgress {
-                            ranges: None,
-                            resumable: None,
-                            phase_name: "retrying with a browser-compatible connection",
-                            phase: crate::i18n::ui(
-                                "Sunucu 403 döndürdü; aynı kaynak tarayıcı uyumlu bağlantıyla bir kez deneniyor",
-                                "The server returned 403; retrying the same source once with a browser-compatible connection",
-                            )
-                            .into(),
-                            ..TransferProgress::default()
-                        });
+                    // Retry the identical selection as the next client, preserving context and
+                    // partial files. Only the last one impersonates a client for media requests.
+                    if may_change_client && is_forbidden(&error) && completed_files.is_empty() {
+                        reconnects.refused_clients += 1;
+                        if clients[reconnects.refused_clients] == Client::Impersonated {
+                            progress(TransferProgress {
+                                ranges: None,
+                                resumable: None,
+                                phase_name: "retrying with a browser-compatible connection",
+                                phase: crate::i18n::ui(
+                                    "Sunucu 403 döndürdü; aynı kaynak tarayıcı uyumlu bağlantıyla bir kez deneniyor",
+                                    "The server returned 403; retrying the same source once with a browser-compatible connection",
+                                )
+                                .into(),
+                                ..TransferProgress::default()
+                            });
+                        }
                         continue;
                     }
                     let redacted = useful_error(&error, &secrets.redactions);
@@ -1326,7 +1327,7 @@ fn attempt(
                     return Err(download_failure(
                         &non_debug_lines(&error),
                         request,
-                        compatibility_retry,
+                        client == Client::Impersonated,
                         &secrets.redactions,
                     ));
                 }
@@ -2697,8 +2698,6 @@ fn common_args(deno: &Path, ffmpeg: &Path, plugins: Option<&Path>, playlist: boo
         "--config-locations".into(),
         "-".into(),
         "--no-cache-dir".into(),
-        "--extractor-args".into(),
-        "generic:impersonate".into(),
         "--ffmpeg-location".into(),
         ffmpeg_dir.to_string_lossy().into_owned(),
         "--js-runtimes".into(),
@@ -2709,6 +2708,45 @@ fn common_args(deno: &Path, ffmpeg: &Path, plugins: Option<&Path>, playlist: boo
             "--no-playlist".into()
         },
     ]);
+    args
+}
+
+/// The client the source sees in a run of the tool.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Client {
+    /// The browser the request names in its `User-Agent`, and no other: an impersonated client
+    /// brings headers and a connection of its own, which can contradict that name.
+    Named,
+    /// The generic extractor impersonates a client and keeps a `User-Agent` the request holds. It
+    /// is the one that fits a site that ties its cookies to that name and checks the connection.
+    Extractor,
+    /// Every request impersonates a client, and [`SensitiveInputs::impersonate`] leaves the
+    /// `User-Agent` out.
+    Impersonated,
+}
+
+/// The clients a request with `headers` is sent as, in this order; the next one only after a 403.
+fn clients_for(headers: &BTreeMap<String, String>) -> &'static [Client] {
+    let clients = &[Client::Named, Client::Extractor, Client::Impersonated];
+    let named = headers
+        .keys()
+        .any(|name| name.eq_ignore_ascii_case("user-agent"));
+    if named {
+        clients
+    } else {
+        &clients[1..]
+    }
+}
+
+/// `args` with the options that make a run appear as `client`.
+fn with_client(args: &[String], client: Client) -> Vec<String> {
+    let mut args = args.to_vec();
+    if client != Client::Named {
+        args.extend(["--extractor-args".into(), "generic:impersonate".into()]);
+    }
+    if client == Client::Impersonated {
+        args.extend(["--impersonate".into(), "".into()]);
+    }
     args
 }
 
@@ -2971,6 +3009,47 @@ pub(crate) fn failure_reading(error: &str) -> String {
         lower.push_str(&entry.message_en.to_ascii_lowercase());
     }
     lower
+}
+
+/// What the user can do about a 401 or 403 for a request the browser handed over (it names its
+/// page) without session cookies. The app cannot tell a missing session from an expired address;
+/// starting again from the page helps with both.
+pub(crate) fn session_advice(
+    error: &str,
+    page_url: Option<&str>,
+    cookies: &[ScopedCookie],
+) -> Option<&'static str> {
+    use crate::error_codes::{from_text, MED_007, NET_012};
+    if !cookies.is_empty() || page_url.is_none_or(str::is_empty) {
+        return None;
+    }
+    let code = from_text(error);
+    let refused = code == Some(MED_007)
+        || code == Some(NET_012)
+        || error.contains("HTTP Error 401")
+        || error.contains("HTTP Error: 401");
+    refused.then(|| {
+        crate::i18n::ui(
+            "Site, tarayıcıdaki oturumunuzu istiyor olabilir. Eklentinin sağ tık menüsünden Bu site için oturum çerezlerine izin ver seçeneğini kullanıp indirmeyi sayfadan yeniden başlatın.",
+            "The site may need your browser session. Choose Allow session cookies for this site in the extension's context menu, then start the download from the page again.",
+        )
+    })
+}
+
+/// `error` with its [`session_advice`] before the technical text. The code stays in front, where
+/// it is read back from.
+pub(crate) fn with_session_advice(
+    error: &str,
+    page_url: Option<&str>,
+    cookies: &[ScopedCookie],
+) -> Option<String> {
+    let advice = session_advice(error, page_url, cookies)?;
+    Some(match error.split_once(char::is_whitespace) {
+        Some((code, text)) if crate::error_codes::from_text(error).is_some() => {
+            format!("{code} {advice} {text}")
+        }
+        _ => format!("{advice} {error}"),
+    })
 }
 
 pub(crate) fn classify_download_error(

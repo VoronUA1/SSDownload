@@ -234,6 +234,49 @@ fn a_page_instead_of_the_file_gets_the_sign_in_hint_whatever_language_recorded_i
     );
 }
 
+#[test]
+fn a_refused_download_names_the_session_only_for_a_handover_without_cookies() {
+    use crate::model::{JobState, ScopedCookie};
+    let mut handed_over = job_in(JobState::Failed, "");
+    handed_over.request.page_url = Some("https://site.example/watch".into());
+    let mut with_cookies = handed_over.clone();
+    with_cookies.request.session_cookies.push(ScopedCookie {
+        name: "session".into(),
+        value: "private".into(),
+        domain: "site.example".into(),
+        path: "/".into(),
+        secure: true,
+        http_only: true,
+        host_only: true,
+        expires: None,
+        store_id: Some("0".into()),
+        partition_key: None,
+        partition_cross_site: false,
+    });
+    let typed = job_in(JobState::Failed, "");
+    let label = "Allow session cookies for this site";
+    crate::i18n::with_language("en", || {
+        for error in [
+            "SSD-NET-012 The server returned an HTTP 403 response",
+            "SSD-MED-007 Media download failed at the media stage: ERROR: HTTP Error 403: Forbidden",
+            "SSD-MED-017 Media download failed at the media stage: ERROR: HTTP Error 401: Unauthorized",
+        ] {
+            let (code, technical) = error.split_once(' ').unwrap();
+            let text = super::failure_text(&handed_over, error);
+            assert!(text.starts_with(&format!("{code} ")), "{text}");
+            let advice = text.find(label).expect("the menu entry is named");
+            assert!(advice < text.find(technical).unwrap(), "{text}");
+            assert!(super::error_summary(&handed_over, error).contains(label));
+            for job in [&with_cookies, &typed] {
+                assert_eq!(super::failure_text(job, error), error);
+                assert!(!super::error_summary(job, error).contains(label));
+            }
+        }
+        let missing = "SSD-NET-005 The server returned an HTTP 404 response";
+        assert_eq!(super::failure_text(&handed_over, missing), missing);
+    });
+}
+
 /// A job in `state` with `phase`, for the text the lists show.
 fn job_in(state: crate::model::JobState, phase: &str) -> crate::model::Job {
     crate::model::Job {

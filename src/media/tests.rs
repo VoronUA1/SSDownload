@@ -5619,6 +5619,10 @@ struct ScriptedTools {
     tools: Arc<tools::VerifiedTools>,
 }
 
+/// Whether the arguments of a call have the generic extractor impersonate a client, and whether
+/// they have every request do so.
+type Impersonation = (bool, bool);
+
 impl ScriptedTools {
     fn new(answers: &[String]) -> Self {
         let root =
@@ -5648,7 +5652,9 @@ impl ScriptedTools {
         .unwrap();
         let mut script = format!(
             "@echo off\r\nset n=1\r\n:find\r\nif exist \"%~dp0call%n%.txt\" set /a n+=1 & goto find\r\n\
-             findstr \"^\" > \"%~dp0call%n%.txt\"\r\nif %n% GTR {} goto failure\r\ngoto answer%n%\r\n",
+             findstr \"^\" > \"%~dp0call%n%.txt\"\r\nsetlocal enabledelayedexpansion\r\n\
+             echo !cmdcmdline!>\"%~dp0args%n%.txt\"\r\nendlocal\r\n\
+             if %n% GTR {} goto failure\r\ngoto answer%n%\r\n",
             answers.len()
         );
         for (index, answer) in answers.iter().enumerate() {
@@ -5676,10 +5682,26 @@ impl ScriptedTools {
 
     /// The configuration each call received, in the order of the calls.
     fn calls(&self) -> Vec<String> {
+        self.recorded("call")
+    }
+
+    fn recorded(&self, name: &str) -> Vec<String> {
         (1..)
-            .map(|index| self.root.join(format!("call{index}.txt")))
+            .map(|index| self.root.join(format!("{name}{index}.txt")))
             .take_while(|path| path.exists())
             .map(|path| fs::read_to_string(path).unwrap())
+            .collect()
+    }
+
+    fn impersonations(&self) -> Vec<Impersonation> {
+        self.recorded("args")
+            .iter()
+            .map(|line| {
+                (
+                    line.contains("--extractor-args generic:impersonate"),
+                    line.contains("--impersonate"),
+                )
+            })
             .collect()
     }
 }
@@ -5870,13 +5892,21 @@ impl ScriptedStream {
     }
 
     fn outcome(&self, control: &TransferControl) -> Result<TransferResult> {
+        self.followed(control, &mut |_| {})
+    }
+
+    fn followed(
+        &self,
+        control: &TransferControl,
+        progress: &mut dyn FnMut(TransferProgress),
+    ) -> Result<TransferResult> {
         download_with(
             |_| Ok(self.scripted.tools.clone()),
             &self.request,
             &self.scripted.root.join("film"),
             control,
             &NetworkGovernor::new(4),
-            &mut |_| {},
+            progress,
             "job-1",
         )
     }
@@ -7344,10 +7374,14 @@ fn with_jar(command: &str) -> String {
     )
 }
 
+/// A run in which the site refuses the media.
+const REFUSED_DOWNLOAD: &str =
+    ">&2 echo ERROR: unable to download video data: HTTP Error 403: Forbidden\r\nexit /b 1\r\n";
+
 /// A run in which the site sets a cookie and then refuses the media.
 fn refused_with_a_cookie() -> String {
     format!(
-        "{}>&2 echo ERROR: unable to download video data: HTTP Error 403: Forbidden\r\nexit /b 1\r\n",
+        "{}{REFUSED_DOWNLOAD}",
         with_jar(&format!(
             ">>%%j echo cdn.example\tFALSE\t/\tFALSE\t0\tclearance\t{SITE_COOKIE}"
         ))
@@ -7371,6 +7405,7 @@ fn an_analysis_retried_as_a_browser_keeps_the_cookies_the_site_set() {
     let show = with_jar("type %%j > \"%~dp0jar.txt\"");
     let scripted = ScriptedTools::new(&[
         refused_with_a_cookie(),
+        REFUSED_DOWNLOAD.into(),
         format!("{show}{}", analysis_answer()),
     ]);
     let request = InspectRequest {
@@ -7389,15 +7424,134 @@ fn an_analysis_retried_as_a_browser_keeps_the_cookies_the_site_set() {
     .unwrap();
 
     let calls = scripted.calls();
-    assert_eq!(calls.len(), 2);
+    assert_eq!(calls.len(), 3);
     let jar = fs::read_to_string(scripted.root.join("jar.txt")).unwrap();
     assert!(
         jar.contains(GIVEN_COOKIE) && jar.contains(SITE_COOKIE),
         "{jar}"
     );
-    assert!(calls[0].contains(OBSERVED_BROWSER) && !calls[1].contains("User-Agent"));
-    assert!(calls[1].contains("Accept-Language: tr-TR"));
-    assert!(!jar_of(&calls[0]).exists() && !jar_of(&calls[1]).exists());
+    assert!(calls[1].contains(OBSERVED_BROWSER) && !calls[2].contains("User-Agent"));
+    assert!(calls[2].contains("Accept-Language: tr-TR"));
+    for call in &calls {
+        assert!(!jar_of(call).exists());
+    }
+}
+
+/// The headers of a request with the browser's own name and of one without, each with what
+/// [`ScriptedTools::impersonations`] gives for its runs while the source answers them with a 403.
+fn named_and_unnamed() -> [(BTreeMap<String, String>, Vec<Impersonation>); 2] {
+    let header = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+    [
+        (
+            [
+                header("accept", "*/*"),
+                header("user-agent", OBSERVED_BROWSER),
+            ]
+            .into(),
+            vec![(false, false), (true, false), (true, true)],
+        ),
+        (
+            [header("accept", "*/*")].into(),
+            vec![(true, false), (true, true)],
+        ),
+    ]
+}
+
+/// Whether each of `calls` holds the browser's own name exactly where `clients` keep it.
+fn names_the_browser(calls: &[String], clients: &[Impersonation], named: bool) -> bool {
+    calls.iter().zip(clients).all(|(call, (_, every_request))| {
+        call.contains("user-agent") == (named && !every_request)
+            && call.contains(OBSERVED_BROWSER) == (named && !every_request)
+    })
+}
+
+#[test]
+fn an_analysis_goes_through_its_clients_in_order_and_only_a_403_leads_to_the_next() {
+    let refused = |status: &str| {
+        format!(">&2 echo ERROR: [generic] Unable to download webpage: HTTP Error {status}\r\nexit /b 1\r\n")
+    };
+    let analyse = |answers: &[String], headers: &BTreeMap<String, String>| {
+        let scripted = ScriptedTools::new(answers);
+        let request = InspectRequest {
+            url: "https://media.example/master.m3u8".into(),
+            headers: headers.clone(),
+            ..InspectRequest::default()
+        };
+        let outcome = inspect_document_with_tools(
+            &request,
+            None,
+            &scripted.tools,
+            &TransferControl::default(),
+            &NetworkGovernor::new(2),
+        );
+        (outcome, scripted)
+    };
+    for (headers, clients) in named_and_unnamed() {
+        let named = headers.contains_key("user-agent");
+        for runs in 1..=clients.len() {
+            // The answer of the last of `runs` calls; one more would be answered as well.
+            let after_403s = |last: String| {
+                let mut answers = vec![refused("403: Forbidden"); runs - 1];
+                answers.extend([last, analysis_answer()]);
+                analyse(&answers, &headers)
+            };
+            let (outcome, scripted) = after_403s(analysis_answer());
+            outcome.unwrap();
+            assert_eq!(scripted.impersonations(), &clients[..runs]);
+            assert!(names_the_browser(&scripted.calls(), &clients, named));
+
+            let (outcome, scripted) = after_403s(refused("401: Unauthorized"));
+            let error = format!("{:#}", outcome.unwrap_err());
+            assert!(error.contains("HTTP Error 401"), "{error}");
+            assert_eq!(scripted.impersonations(), &clients[..runs]);
+        }
+
+        let (outcome, scripted) = analyse(&vec![refused("403: Forbidden"); 4], &headers);
+        assert!(outcome.is_err());
+        assert_eq!(scripted.impersonations(), clients);
+    }
+}
+
+#[test]
+fn a_download_goes_through_its_clients_in_order_and_only_a_403_leads_to_the_next() {
+    let missing = REFUSED_DOWNLOAD.replace("403: Forbidden", "404: Not Found");
+    for (headers, clients) in named_and_unnamed() {
+        let named = headers.contains_key("user-agent");
+        // What the source answers the runs with, and how many of them there are.
+        for (answers, runs) in [
+            ([REFUSED_DOWNLOAD; 4], clients.len()),
+            (
+                [REFUSED_DOWNLOAD, &missing, &missing, &missing],
+                clients.len().min(2),
+            ),
+        ] {
+            let mut stream = ScriptedStream::new(4, "", &answers);
+            stream.request.headers = headers.clone();
+            let mut notices = 0;
+            let error = stream
+                .followed(&TransferControl::default(), &mut |update| {
+                    notices += usize::from(
+                        update.phase_name == "retrying with a browser-compatible connection",
+                    );
+                })
+                .unwrap_err();
+
+            // The analysis is answered at once, the runs that download follow.
+            let impersonations = stream.scripted.impersonations();
+            assert_eq!(impersonations[0], clients[0]);
+            assert_eq!(&impersonations[1..], &clients[..runs]);
+            assert!(names_the_browser(
+                &stream.scripted.calls()[1..],
+                &clients,
+                named
+            ));
+            // The retry is told once, where every request impersonates a client.
+            let retried = clients[runs - 1].1;
+            assert_eq!(notices, usize::from(retried));
+            let told = format!("{}/1", u8::from(retried));
+            assert!(format!("{error:#}").contains(&told), "{error:#}");
+        }
+    }
 }
 
 #[test]
@@ -7407,7 +7561,8 @@ fn a_download_retried_as_a_browser_keeps_the_sites_cookies_and_names_no_other_br
          >&2 echo [debug] ffmpeg command line: ffmpeg -cookies clearance={SITE_COOKIE}",
         with_jar("type %%j > \"%~dp0seen\\jar.txt\"")
     );
-    let mut stream = ScriptedStream::new(4, "", &[&refused_with_a_cookie(), &show]);
+    let mut stream =
+        ScriptedStream::new(4, "", &[&refused_with_a_cookie(), REFUSED_DOWNLOAD, &show]);
     stream.request.headers = observed_headers();
     stream.request.session_cookies = given_cookie("127.0.0.1");
     let analysis = stream.scripted.root.join("analysis.json");
@@ -7417,16 +7572,16 @@ fn a_download_retried_as_a_browser_keeps_the_sites_cookies_and_names_no_other_br
     fs::write(&analysis, document.to_string()).unwrap();
     let error = format!("{:#}", stream.run());
 
-    // The analysis, the refused run and the retry.
+    // The analysis, the two refused runs and the retry as another browser.
     let calls = stream.scripted.calls();
-    assert_eq!(calls.len(), 3);
+    assert_eq!(calls.len(), 4);
     let jar = fs::read_to_string(stream.file("seen", "jar.txt")).unwrap();
     assert!(
         jar.contains(GIVEN_COOKIE) && jar.contains(SITE_COOKIE),
         "{jar}"
     );
-    assert!(calls[1].contains(OBSERVED_BROWSER) && !calls[2].contains("User-Agent"));
-    assert!(calls[2].contains("Accept-Language: tr-TR"));
+    assert!(calls[2].contains(OBSERVED_BROWSER) && !calls[3].contains("User-Agent"));
+    assert!(calls[3].contains("Accept-Language: tr-TR"));
     let loaded = fs::read_to_string(stream.file("seen", "info.json")).unwrap();
     assert!(
         loaded.contains("Accept-Language") && !loaded.contains("User-Agent"),
@@ -7493,6 +7648,7 @@ fn a_download_names_no_cookie_the_site_set_during_a_run() {
         "",
         &[
             &refused_with_a_cookie(),
+            REFUSED_DOWNLOAD,
             &renews_its_cookie("[download] Skipping fragment 2 of"),
             &renews_its_cookie("ERROR: no answer for"),
         ],
@@ -7501,10 +7657,10 @@ fn a_download_names_no_cookie_the_site_set_during_a_run() {
     stream.request.session_cookies = given_cookie("127.0.0.1");
     let error = format!("{:#}", stream.run());
 
-    // The analysis, the refused run, the retry that loses a fragment and the run after it.
+    // The analysis, the two refused runs, the retry that loses a fragment and the run after it.
     let calls = stream.scripted.calls();
-    assert_eq!(calls.len(), 4);
-    assert!(!calls[2].contains("User-Agent") && !calls[3].contains("User-Agent"));
+    assert_eq!(calls.len(), 5);
+    assert!(!calls[3].contains("User-Agent") && !calls[4].contains("User-Agent"));
     assert!(error.contains("no answer for clearance="), "{error}");
     let logged = crate::logging::recorded_job_events("job-1")
         .into_iter()

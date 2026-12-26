@@ -633,7 +633,8 @@ impl App {
                         Err(error) => {
                             let code =
                                 crate::error_codes::code_of(&error).map(|code| code.to_string());
-                            let text = crate::logging::sanitize(&analysis_failure_text(&error));
+                            let text =
+                                crate::logging::sanitize(&analysis_failure_text(&error, &request));
                             ui.inspect_error = Some(text.clone());
                             ui.inspect_error_code = code;
                             (text, true)
@@ -1783,10 +1784,17 @@ impl App {
 }
 
 /// The text of a failed analysis. A site can stop working because the extractor is out of date, so
-/// a failure of the extractor names the entry that brings the newest one.
-fn analysis_failure_text(error: &anyhow::Error) -> String {
+/// a failure of the extractor names the entry that brings the newest one. A refusal that the
+/// site's session may lift says so instead.
+fn analysis_failure_text(error: &anyhow::Error, request: &InspectRequest) -> String {
+    let text = format!("{error:#}");
+    if let Some(advised) =
+        media::with_session_advice(&text, request.page_url.as_deref(), &request.session_cookies)
+    {
+        return advised;
+    }
     if crate::error_codes::code_of(error) != Some(crate::error_codes::MED_006) {
-        return format!("{error:#}");
+        return text;
     }
     crate::i18n::ui_format!(
         "{error:#} · Site daha önce çalışıyorduysa Araçlar > Medya desteğini kur veya güncelle ile en yeni bileşenleri alın.",
@@ -2640,11 +2648,64 @@ mod tests {
                 crate::error_codes::MED_006,
                 "ERROR: Unable to extract the player",
             );
-            let text = analysis_failure_text(&extractor.context("Media analysis"));
+            let typed = InspectRequest::default();
+            let text = analysis_failure_text(&extractor.context("Media analysis"), &typed);
             assert!(text.contains("Unable to extract the player"), "{text}");
             assert!(text.contains(hint), "{text}");
             let offline = crate::error_codes::coded(crate::error_codes::NET_001, "no route");
-            assert!(!analysis_failure_text(&offline).contains(hint));
+            assert!(!analysis_failure_text(&offline, &typed).contains(hint));
+        });
+    }
+
+    #[test]
+    fn a_refused_analysis_names_the_session_only_for_a_handover_without_cookies() {
+        let handed_over = InspectRequest {
+            url: "https://site.example/api/master.m3u8".into(),
+            page_url: Some("https://site.example/embed/7".into()),
+            ..InspectRequest::default()
+        };
+        let with_cookies = InspectRequest {
+            session_cookies: vec![ScopedCookie {
+                name: "session".into(),
+                value: "private".into(),
+                domain: "site.example".into(),
+                path: "/".into(),
+                secure: true,
+                http_only: true,
+                host_only: true,
+                expires: None,
+                store_id: Some("0".into()),
+                partition_key: None,
+                partition_cross_site: false,
+            }],
+            ..handed_over.clone()
+        };
+        let typed = InspectRequest {
+            page_url: None,
+            ..handed_over.clone()
+        };
+        let label = "Allow session cookies for this site";
+        crate::i18n::with_language("en", || {
+            for (status, code) in [
+                ("401: Unauthorized", crate::error_codes::MED_006),
+                ("403: Forbidden", crate::error_codes::MED_007),
+            ] {
+                let technical =
+                    format!("ERROR: [generic] Unable to download webpage: HTTP Error {status}");
+                let error = media::inspection_failure(&technical, &[]);
+                let text = analysis_failure_text(&error, &handed_over);
+                assert!(text.starts_with(&format!("{code} ")), "{text}");
+                let advice = text.find(label).expect("the menu entry is named");
+                assert!(advice < text.find(&technical).unwrap(), "{text}");
+                assert!(!text.contains("newest components"), "{text}");
+                for request in [&with_cookies, &typed] {
+                    let text = analysis_failure_text(&error, request);
+                    assert!(text.contains(&technical), "{text}");
+                    assert!(!text.contains(label), "{text}");
+                }
+            }
+            let missing = media::inspection_failure("ERROR: HTTP Error 404: Not Found", &[]);
+            assert!(!analysis_failure_text(&missing, &handed_over).contains(label));
         });
     }
 
