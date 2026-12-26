@@ -5597,10 +5597,13 @@ fn profile_text(profile: &Path, settings: &Settings) -> OwnText {
     own
 }
 
-/// What the user owns in text about `job`: its address, name and path, the folder that holds it
-/// and the folder of the profile. The filter of the program names leaves these as they are.
+/// What the user owns in text about `job`: its address, name and path, the site of its page, the
+/// folder that holds it and the folder of the profile. The filter of the program names leaves
+/// these as they are.
 fn job_own_text(job: &Job, profile: &Path) -> OwnText {
     let mut own = OwnText::profile(profile);
+    let page = job.request.page_url.as_deref();
+    own.strings.extend(page.and_then(crate::media::menu_host));
     own.strings.extend([
         job.request.url.clone(),
         job.name.clone(),
@@ -6390,15 +6393,12 @@ fn short_error(job: &Job, value: &str) -> &'static str {
 /// The Error line of the details pane: the failure's code and short message, then what to
 /// do about it. The whole text stays in the error details.
 fn error_summary(job: &Job, error: &str) -> String {
-    let mut hint = short_error(job, error).to_string();
-    if let Some(advice) = crate::media::session_advice(
+    let hint = crate::media::session_advice(
         error,
         job.request.page_url.as_deref(),
         &job.request.session_cookies,
-    ) {
-        hint.push(' ');
-        hint.push_str(advice);
-    }
+    )
+    .unwrap_or_else(|| short_error(job, error).to_string());
     match crate::error_codes::from_text(error) {
         Some(code) => format!("{} - {hint}", crate::error_codes::labelled_message(code)),
         None => hint,
@@ -6538,11 +6538,12 @@ unsafe fn update_details(ui: &MainUi) {
                 }
             }
             (_, [job]) => match &job.error {
-                Some(error) => {
-                    without_component_names(error, &job_own_text(job, &ui.app.paths().base_dir))
-                        .replace("\r\n", "\n")
-                        .replace('\n', "\r\n")
-                }
+                Some(error) => without_component_names(
+                    &failure_text(job, error),
+                    &job_own_text(job, &ui.app.paths().base_dir),
+                )
+                .replace("\r\n", "\n")
+                .replace('\n', "\r\n"),
                 None => crate::i18n::ui(
                     "Bu indirme için bir hata kaydedilmedi.",
                     "No error was recorded for this download.",
@@ -11333,6 +11334,8 @@ unsafe fn dialog_own_text(dlg: &DialogUi) -> OwnText {
         DialogKind::PageLinks(f) => own.strings.push(typed(f.dir)),
         DialogKind::Media(f) => {
             own.strings.extend([f.base.url.clone(), typed(f.name)]);
+            let page = f.base.page_url.as_deref();
+            own.strings.extend(page.and_then(crate::media::menu_host));
             own.strings
                 .extend(f.base.directory.iter().map(|dir| dir.display().to_string()));
         }

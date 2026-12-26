@@ -1282,7 +1282,6 @@ static AR: &[(&str, &str)] = &[
     ("The site does not offer the stream's beginning; recording it from now on", "الموقع لا يوفّر بداية البث؛ سيتم تسجيله من الآن فصاعدًا"),
     ("The site host name is missing", "اسم مضيف الموقع مفقود"),
     ("The site login user name cannot be empty or contain ':'.", "لا يمكن أن يكون اسم مستخدم تسجيل الدخول إلى الموقع فارغًا أو يحتوي على ':'."),
-    ("The site may need your browser session. Choose Allow session cookies for this site in the extension's context menu, then start the download from the page again.", "قد يحتاج الموقع إلى جلستك في المتصفح. اختر السماح بملفات تعريف ارتباط الجلسة لهذا الموقع من قائمة السياق الخاصة بالإضافة، ثم ابدأ التنزيل من الصفحة مرة أخرى."),
     ("The site reported bot protection or an access block (403)", "أبلغ الموقع عن حماية من الروبوتات أو حظر للوصول (403)"),
     ("The site scan was stopped.", "تم إيقاف فحص الموقع."),
     ("The site scan worker exited; the operation was not counted as complete.", "أُغلق عامل فحص الموقع؛ ولم يُحسب الإجراء مكتملًا."),
@@ -2845,7 +2844,6 @@ static ES: &[(&str, &str)] = &[
     ("The site does not offer the stream's beginning; recording it from now on", "El sitio no ofrece el inicio del flujo; se graba a partir de este momento"),
     ("The site host name is missing", "Falta el nombre de host del sitio"),
     ("The site login user name cannot be empty or contain ':'.", "El nombre de usuario para iniciar sesión en el sitio no puede estar vacío ni contener ':'."),
-    ("The site may need your browser session. Choose Allow session cookies for this site in the extension's context menu, then start the download from the page again.", "Es posible que el sitio necesite su sesión del navegador. Elija Permitir cookies de sesión para este sitio en el menú contextual de la extensión y vuelva a iniciar la descarga desde la página."),
     ("The site reported bot protection or an access block (403)", "El sitio ha notificado una protección antibots o un bloqueo de acceso (403)"),
     ("The site scan was stopped.", "Se detuvo el análisis del sitio."),
     ("The site scan worker exited; the operation was not counted as complete.", "El proceso de rastreo del sitio ha terminado; la operación no se ha contado como completada."),
@@ -4408,7 +4406,6 @@ static PT: &[(&str, &str)] = &[
     ("The site does not offer the stream's beginning; recording it from now on", "O site não oferece o início do fluxo; gravando a partir de agora"),
     ("The site host name is missing", "O nome de host do site está ausente"),
     ("The site login user name cannot be empty or contain ':'.", "O nome de usuário do login do site não pode ficar vazio nem conter ':'."),
-    ("The site may need your browser session. Choose Allow session cookies for this site in the extension's context menu, then start the download from the page again.", "O site pode precisar da sua sessão do navegador. Escolha Permitir cookies de sessão para este site no menu de contexto da extensão e inicie o download novamente pela página."),
     ("The site reported bot protection or an access block (403)", "O site informou proteção contra bots ou bloqueio de acesso (403)"),
     ("The site scan was stopped.", "A varredura do site foi interrompida."),
     ("The site scan worker exited; the operation was not counted as complete.", "O trabalhador de varredura do site foi encerrado; a operação não foi contada como concluída."),
@@ -5971,7 +5968,6 @@ static FR: &[(&str, &str)] = &[
     ("The site does not offer the stream's beginning; recording it from now on", "Le site ne propose pas le début du flux ; l'enregistrement commence à partir de maintenant"),
     ("The site host name is missing", "Le nom d'hôte du site est manquant"),
     ("The site login user name cannot be empty or contain ':'.", "Le nom d'utilisateur de connexion au site ne peut pas être vide ni contenir « : »."),
-    ("The site may need your browser session. Choose Allow session cookies for this site in the extension's context menu, then start the download from the page again.", "Le site a peut-être besoin de votre session de navigateur. Choisissez Autoriser les cookies de session pour ce site dans le menu contextuel de l'extension, puis relancez le téléchargement depuis la page."),
     ("The site reported bot protection or an access block (403)", "Le site a signalé une protection anti-robot ou un blocage d'accès (403)"),
     ("The site scan was stopped.", "L'analyse du site a été arrêtée."),
     ("The site scan worker exited; the operation was not counted as complete.", "Le processus d'analyse du site s'est arrêté ; l'opération n'a pas été comptée comme terminée."),
@@ -7534,7 +7530,6 @@ static DE: &[(&str, &str)] = &[
     ("The site does not offer the stream's beginning; recording it from now on", "Die Website bietet den Anfang des Streams nicht an; die Aufnahme beginnt ab jetzt"),
     ("The site host name is missing", "Der Website-Hostname fehlt"),
     ("The site login user name cannot be empty or contain ':'.", "Der Benutzername der Website-Anmeldung darf nicht leer sein oder „:“ enthalten."),
-    ("The site may need your browser session. Choose Allow session cookies for this site in the extension's context menu, then start the download from the page again.", "Die Website benötigt möglicherweise Ihre Browsersitzung. Wählen Sie im Kontextmenü der Erweiterung Sitzungscookies für diese Website erlauben und starten Sie den Download erneut von der Seite aus."),
     ("The site reported bot protection or an access block (403)", "Die Website hat einen Bot-Schutz oder eine Zugriffssperre gemeldet (403)"),
     ("The site scan was stopped.", "Der Website-Scan wurde gestoppt."),
     ("The site scan worker exited; the operation was not counted as complete.", "Der Worker für den Website-Scan wurde beendet; der Vorgang wurde nicht als abgeschlossen gezählt."),
@@ -9097,7 +9092,6 @@ static ID: &[(&str, &str)] = &[
     ("The site does not offer the stream's beginning; recording it from now on", "Situs tidak menawarkan awal aliran; merekamnya mulai sekarang"),
     ("The site host name is missing", "Nama host situs tidak ada"),
     ("The site login user name cannot be empty or contain ':'.", "Nama pengguna login situs tidak boleh kosong atau berisi \":\"."),
-    ("The site may need your browser session. Choose Allow session cookies for this site in the extension's context menu, then start the download from the page again.", "Situs mungkin memerlukan sesi browser Anda. Pilih Izinkan cookie sesi untuk situs ini di menu konteks ekstensi, lalu mulai lagi unduhan dari halaman tersebut."),
     ("The site reported bot protection or an access block (403)", "Situs melaporkan perlindungan bot atau blokir akses (403)"),
     ("The site scan was stopped.", "Pemindaian situs dihentikan."),
     ("The site scan worker exited; the operation was not counted as complete.", "Worker pemindaian situs keluar; operasi tidak dihitung sebagai selesai."),
@@ -10660,7 +10654,6 @@ static RO: &[(&str, &str)] = &[
     ("The site does not offer the stream's beginning; recording it from now on", "Site-ul nu oferă începutul fluxului; se înregistrează de acum înainte"),
     ("The site host name is missing", "Numele de gazdă al site-ului lipsește"),
     ("The site login user name cannot be empty or contain ':'.", "Numele de utilizator al autentificării pe site nu poate fi gol sau conține ':'."),
-    ("The site may need your browser session. Choose Allow session cookies for this site in the extension's context menu, then start the download from the page again.", "Este posibil ca site-ul să aibă nevoie de sesiunea dvs. din browser. Alegeți Permite cookie-urile de sesiune pentru acest site din meniul contextual al extensiei și porniți din nou descărcarea din pagină."),
     ("The site reported bot protection or an access block (403)", "Site-ul a raportat protecție anti-bot sau un blocaj de acces (403)"),
     ("The site scan was stopped.", "Scanarea site-ului a fost oprită."),
     ("The site scan worker exited; the operation was not counted as complete.", "Lucrătorul de scanare a site-ului s-a încheiat; operația nu a fost considerată finalizată."),
@@ -12223,7 +12216,6 @@ static ZH: &[(&str, &str)] = &[
     ("The site does not offer the stream's beginning; recording it from now on", "网站未提供流的开头;从现在开始录制"),
     ("The site host name is missing", "缺少网站主机名"),
     ("The site login user name cannot be empty or contain ':'.", "网站登录用户名不能为空或包含 ':'。"),
-    ("The site may need your browser session. Choose Allow session cookies for this site in the extension's context menu, then start the download from the page again.", "该网站可能需要您的浏览器会话。请在扩展的右键菜单中选择允许此网站使用会话 Cookie，然后从页面重新开始下载。"),
     ("The site reported bot protection or an access block (403)", "网站报告了机器人防护或访问阻止(403)"),
     ("The site scan was stopped.", "网站扫描已停止。"),
     ("The site scan worker exited; the operation was not counted as complete.", "网站扫描工作线程已退出;该操作未计为完成。"),
@@ -13786,7 +13778,6 @@ static PL: &[(&str, &str)] = &[
     ("The site does not offer the stream's beginning; recording it from now on", "Witryna nie oferuje początku strumienia; nagrywanie od teraz"),
     ("The site host name is missing", "Brak nazwy hosta witryny"),
     ("The site login user name cannot be empty or contain ':'.", "Nazwa użytkownika logowania do witryny nie może być pusta ani zawierać „:”."),
-    ("The site may need your browser session. Choose Allow session cookies for this site in the extension's context menu, then start the download from the page again.", "Witryna może wymagać sesji z przeglądarki. Wybierz opcję „Zezwól na pliki cookie sesji dla tej witryny” w menu kontekstowym rozszerzenia i ponownie rozpocznij pobieranie ze strony."),
     ("The site reported bot protection or an access block (403)", "Witryna zgłosiła ochronę przed botami lub blokadę dostępu (403)"),
     ("The site scan was stopped.", "Skanowanie witryny zatrzymano."),
     ("The site scan worker exited; the operation was not counted as complete.", "Proces skanowania witryny zakończył działanie; operacji nie zaliczono jako ukończonej."),
@@ -14760,6 +14751,9 @@ macro_rules! __ui_template_ar {
     ("The setup helper could not be started: {error}") => {
         "تعذّر بدء أداة مساعدة الإعداد: {error}"
     };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "قد يحتاج الموقع إلى جلستك في المتصفح. اسمح بملفات تعريف ارتباط الجلسة لـ {0} من قائمة السياق الخاصة بالإضافة، ثم ابدأ التنزيل من الصفحة مرة أخرى."
+    };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "يحتوي المصدر أيضًا على ترجمة يدوية بلغة {0}، لذلك لا يمكن تنزيل الترجمة التلقائية مع ترجمة يدوية أخرى. اختر الترجمة اليدوية للغة {0}."
     };
@@ -15727,6 +15721,9 @@ macro_rules! __ui_template_es {
     };
     ("The setup helper could not be started: {error}") => {
         "No se ha podido iniciar el asistente de instalación: {error}"
+    };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "Es posible que el sitio necesite su sesión del navegador. Permita las cookies de sesión para {0} en el menú contextual de la extensión y vuelva a iniciar la descarga desde la página."
     };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "El origen también tiene subtítulos manuales en {0}, por lo que los automáticos no se pueden descargar junto con otro subtítulo manual. Elija los subtítulos manuales para {0}."
@@ -16696,6 +16693,9 @@ macro_rules! __ui_template_pt {
     ("The setup helper could not be started: {error}") => {
         "Não foi possível iniciar o auxiliar de configuração: {error}"
     };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "O site pode precisar da sua sessão do navegador. Permita os cookies de sessão para {0} no menu de contexto da extensão e inicie o download novamente pela página."
+    };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "A origem também tem legendas manuais em {0}, portanto as automáticas não podem ser baixadas junto com outra legenda manual. Escolha as legendas manuais para {0}."
     };
@@ -17663,6 +17663,9 @@ macro_rules! __ui_template_fr {
     };
     ("The setup helper could not be started: {error}") => {
         "L'assistant d'installation n'a pas pu être démarré : {error}"
+    };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "Le site a peut-être besoin de votre session de navigateur. Autorisez les cookies de session pour {0} dans le menu contextuel de l'extension, puis relancez le téléchargement depuis la page."
     };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "La source a aussi des sous-titres manuels en {0} ; les sous-titres automatiques ne peuvent donc pas être téléchargés avec un autre sous-titre manuel. Choisissez les sous-titres manuels pour {0}."
@@ -18632,6 +18635,9 @@ macro_rules! __ui_template_de {
     ("The setup helper could not be started: {error}") => {
         "Der Einrichtungshelfer konnte nicht gestartet werden: {error}"
     };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "Die Website benötigt möglicherweise Ihre Browsersitzung. Erlauben Sie im Kontextmenü der Erweiterung Sitzungscookies für {0} und starten Sie den Download erneut von der Seite aus."
+    };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "Die Quelle hat auch manuelle Untertitel in {0}, daher lassen sich die automatischen nicht zusammen mit einem anderen manuellen Untertitel herunterladen. Wählen Sie für {0} die manuellen Untertitel."
     };
@@ -19599,6 +19605,9 @@ macro_rules! __ui_template_id {
     };
     ("The setup helper could not be started: {error}") => {
         "Pembantu penyiapan tidak dapat dimulai: {error}"
+    };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "Situs mungkin memerlukan sesi browser Anda. Izinkan cookie sesi untuk {0} di menu konteks ekstensi, lalu mulai lagi unduhan dari halaman tersebut."
     };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "Sumber juga memiliki subtitle manual dalam {0}, jadi subtitle otomatis tidak dapat diunduh bersama subtitle manual lain. Pilih subtitle manual untuk {0}."
@@ -20568,6 +20577,9 @@ macro_rules! __ui_template_ro {
     ("The setup helper could not be started: {error}") => {
         "Asistentul de configurare nu a putut fi pornit: {error}"
     };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "Este posibil ca site-ul să aibă nevoie de sesiunea dvs. din browser. Permiteți cookie-urile de sesiune pentru {0} din meniul contextual al extensiei și porniți din nou descărcarea din pagină."
+    };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "Sursa are și subtitrări manuale în {0}, așa că cele automate nu pot fi descărcate împreună cu altă subtitrare manuală. Alegeți subtitrările manuale pentru {0}."
     };
@@ -21536,6 +21548,9 @@ macro_rules! __ui_template_zh {
     ("The setup helper could not be started: {error}") => {
         "无法启动安装助手：{error}"
     };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "该网站可能需要您的浏览器会话。请在扩展的右键菜单中允许 {0} 使用会话 Cookie，然后从页面重新开始下载。"
+    };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "源中也有 {0} 的手动字幕，因此其自动字幕不能与其他手动字幕一起下载。请为 {0} 选择手动字幕。"
     };
@@ -22503,6 +22518,9 @@ macro_rules! __ui_template_pl {
     };
     ("The setup helper could not be started: {error}") => {
         "Nie udało się uruchomić programu pomocniczego instalatora: {error}"
+    };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "Witryna może wymagać sesji z przeglądarki. W menu kontekstowym rozszerzenia zezwól na pliki cookie sesji dla {0} i ponownie rozpocznij pobieranie ze strony."
     };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "Źródło ma też ręczne napisy w języku {0}, więc automatycznych w tym języku nie można pobrać razem z innymi ręcznymi napisami. Wybierz ręczne napisy w języku {0}."

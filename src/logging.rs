@@ -396,8 +396,22 @@ pub fn start(paths: &AppPaths, session: Session, config: Config) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+thread_local! {
+    static RECORDED_EVENTS: std::cell::RefCell<Vec<Event>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The events this thread has given `record` so far, oldest first.
+#[cfg(test)]
+pub(crate) fn recorded_events() -> Vec<Event> {
+    RECORDED_EVENTS.with_borrow(Vec::clone)
+}
+
 /// Records one event. Safe from any thread; never blocks and never fails.
 pub fn record(event: Event) {
+    #[cfg(test)]
+    let _ = RECORDED_EVENTS.try_with(|events| events.borrow_mut().push(event.clone()));
     let Some(writer) = WRITER.get() else {
         return;
     };

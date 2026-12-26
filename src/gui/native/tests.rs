@@ -238,7 +238,8 @@ fn a_page_instead_of_the_file_gets_the_sign_in_hint_whatever_language_recorded_i
 fn a_refused_download_names_the_session_only_for_a_handover_without_cookies() {
     use crate::model::{JobState, ScopedCookie};
     let mut handed_over = job_in(JobState::Failed, "");
-    handed_over.request.page_url = Some("https://site.example/watch".into());
+    // The host holds the name of a program, which is hidden where it is not the user's own.
+    handed_over.request.page_url = Some("https://ffmpeg.example/watch".into());
     let mut with_cookies = handed_over.clone();
     with_cookies.request.session_cookies.push(ScopedCookie {
         name: "session".into(),
@@ -254,7 +255,11 @@ fn a_refused_download_names_the_session_only_for_a_handover_without_cookies() {
         partition_cross_site: false,
     });
     let typed = job_in(JobState::Failed, "");
-    let label = "Allow session cookies for this site";
+    let label = "allow session cookies for ffmpeg.example, then";
+    let shown = |job: &crate::model::Job, text: &str| {
+        let own = super::job_own_text(job, std::path::Path::new(r"C:\profile"));
+        super::without_component_names(text, &own)
+    };
     crate::i18n::with_language("en", || {
         for error in [
             "SSD-NET-012 The server returned an HTTP 403 response",
@@ -264,12 +269,21 @@ fn a_refused_download_names_the_session_only_for_a_handover_without_cookies() {
             let (code, technical) = error.split_once(' ').unwrap();
             let text = super::failure_text(&handed_over, error);
             assert!(text.starts_with(&format!("{code} ")), "{text}");
-            let advice = text.find(label).expect("the menu entry is named");
+            let advice = text.find(label).expect("the site is named");
             assert!(advice < text.find(technical).unwrap(), "{text}");
-            assert!(super::error_summary(&handed_over, error).contains(label));
+            assert!(shown(&handed_over, &text).contains(label));
+            let hint = super::short_error(&handed_over, error);
+            let summary = super::error_summary(&handed_over, error);
+            assert!(shown(&handed_over, &summary).contains(label), "{summary}");
+            assert!(!summary.contains(hint), "one instruction only: {summary}");
             for job in [&with_cookies, &typed] {
                 assert_eq!(super::failure_text(job, error), error);
-                assert!(!super::error_summary(job, error).contains(label));
+                let summary = super::error_summary(job, error);
+                assert!(!summary.contains("session cookies for"), "{summary}");
+                assert!(
+                    summary.contains(super::short_error(job, error)),
+                    "{summary}"
+                );
             }
         }
         let missing = "SSD-NET-005 The server returned an HTTP 404 response";
@@ -1296,6 +1310,7 @@ fn a_dialog_holds_the_folders_addresses_and_names_typed_in_it_as_the_users_own()
             let mut kind = media_kind();
             if let DialogKind::Media(f) = &mut kind {
                 f.base.directory = Some(folder.into());
+                f.base.page_url = Some("https://ffmpeg.example/watch".into());
             }
             kind
         },
@@ -1306,7 +1321,7 @@ fn a_dialog_holds_the_folders_addresses_and_names_typed_in_it_as_the_users_own()
                 unreachable!()
             };
             unsafe { set_text(f.name, name) };
-            missing(dialog, &[folder, name])
+            missing(dialog, &[folder, name, "ffmpeg.example"])
         },
     ));
     assert!(

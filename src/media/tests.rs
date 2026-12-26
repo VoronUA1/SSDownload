@@ -7554,6 +7554,62 @@ fn a_download_goes_through_its_clients_in_order_and_only_a_403_leads_to_the_next
     }
 }
 
+/// The download of a playlist does not change its client for an entry that gets a 403 behind a
+/// finished one, so its first run has to be the one that suits such an entry.
+#[test]
+fn a_playlist_download_starts_with_an_extractor_that_impersonates_a_client() {
+    for (headers, clients) in named_and_unnamed() {
+        let answers = [analysis_answer(), REFUSED_DOWNLOAD.into()];
+        let refused = |answers: &[String], recorded: bool| {
+            let mut job = recorded_playlist(answers);
+            job.1.headers = headers.clone();
+            if !recorded {
+                let plan = OutputPlan::new(&job.2, &job.1, None).unwrap();
+                fs::remove_file(plan.workspace.join("002 - Entry.mp4.part")).unwrap();
+            }
+            let _ = start_scripted(&job);
+            job.0.impersonations()
+        };
+
+        let behind_a_finished_one = refused(&answers, true);
+        assert_eq!(behind_a_finished_one[..2], [clients[0], (true, false)]);
+
+        let nothing_finished = refused(&[&answers[..], &answers[1..]].concat(), false);
+        assert_eq!(
+            nothing_finished[..3],
+            [clients[0], (true, false), (true, true)]
+        );
+    }
+}
+
+/// The extension's menu shows `URL.host` of the page.
+#[test]
+fn the_session_advice_names_the_site_as_the_menu_does_and_nothing_else_of_the_address() {
+    let refused = "SSD-MED-007 ERROR: HTTP Error 403: Forbidden";
+    crate::i18n::with_language("en", || {
+        for (page, host) in [
+            (
+                "https://user:secret@www.site.example:8443/embed/7?token=private#part",
+                "www.site.example:8443",
+            ),
+            ("https://www.site.example:443/embed/7", "www.site.example"),
+            ("http://bücher.example/watch", "xn--bcher-kva.example"),
+            ("http://[2001:db8::7]:8080/embed/7", "[2001:db8::7]:8080"),
+        ] {
+            assert_eq!(
+                session_advice(refused, Some(page), &[]).unwrap(),
+                format!(
+                    "The site may need your browser session. In the extension's context menu, \
+                     allow session cookies for {host}, then start the download from the page again."
+                )
+            );
+        }
+        for page in ["", "about:blank", "file:///C:/page.html", "no address"] {
+            assert_eq!(session_advice(refused, Some(page), &[]), None, "{page}");
+        }
+    });
+}
+
 #[test]
 fn a_download_retried_as_a_browser_keeps_the_sites_cookies_and_names_no_other_browser() {
     let show = format!(
