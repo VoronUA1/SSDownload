@@ -3105,6 +3105,15 @@ unsafe fn wrapped_height(label: HWND, font: HFONT, dpi: u32, width: i32) -> i32 
     ((all.bottom + line - 1) / line).max(1) * scale(ADD_LABEL, dpi)
 }
 
+/// The height the text of `label` needs at the width `label` has.
+pub(super) unsafe fn text_height(label: HWND) -> i32 {
+    let mut area: RECT = zeroed();
+    GetClientRect(label, &mut area);
+    let font = SendMessageW(label, WM_GETFONT, 0, 0) as HFONT;
+    let dpi = GetDpiForWindow(label).max(96);
+    wrapped_height(label, font, dpi, area.right)
+}
+
 /// The space before a cell: 8 epx before a push button, 12 before the rest.
 unsafe fn cell_gap(dlg: &DialogUi, cell: &Cell) -> i32 {
     let button =

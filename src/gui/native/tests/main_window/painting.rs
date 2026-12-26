@@ -643,8 +643,7 @@ const SHORT_NAME: &str = "film.mp4";
 const LONG_NAME: &str = "A film with a name that goes on and on, so that the title of its window \
                          takes a second line and every row below it moves down.mp4";
 
-/// Shows the download window's job with this name and state. The window is laid out again when the
-/// state changes.
+/// Shows the download window's job with this name and state.
 unsafe fn rename_job(dialog: &HiddenDialog, name: &str, state: JobState) {
     let job = Job {
         name: name.into(),
@@ -703,7 +702,6 @@ fn a_name_that_takes_another_line_paints_what_it_moves_once_and_nothing_else() {
         on_shown_dialog(one_download, look, 420, |dialog| unsafe {
             let window = dialog.hwnd;
             rename_job(dialog, SHORT_NAME, JobState::Downloading);
-            rename_job(dialog, LONG_NAME, JobState::Downloading);
             settle(window);
             let painted_once = |what: &str, act: &dyn Fn()| {
                 let paints = paints_during(|| {
@@ -722,29 +720,23 @@ fn a_name_that_takes_another_line_paints_what_it_moves_once_and_nothing_else() {
                 painted
             };
             let before = placement(window);
-            let painted = painted_once("two lines", &|| layout_dialog(&*dialog.raw));
+            let painted = painted_once("two lines", &|| {
+                rename_job(dialog, LONG_NAME, JobState::Downloading);
+            });
             let after = placement(window);
-            // The system's scroll bar, which only a light window has, takes room from all of it.
-            let same_size = after.client == before.client;
-            assert!(same_size || !look.1, "{look:?}");
             let mut kept = 0;
             for control in &after.controls {
                 let moved = !before.controls.contains(control);
                 kept += usize::from(!moved);
-                if moved || same_size {
-                    assert_eq!(
-                        painted.contains(&(control.0 as usize)),
-                        moved,
-                        "{look:?}: whether control {} is painted",
-                        GetDlgCtrlID(control.0)
-                    );
-                }
+                assert_eq!(
+                    painted.contains(&(control.0 as usize)),
+                    moved,
+                    "{look:?}: whether control {} is painted",
+                    GetDlgCtrlID(control.0)
+                );
             }
             assert!(kept < after.controls.len(), "{look:?}: the rows move down");
-            assert!(
-                !same_size || kept > 0,
-                "{look:?}: what stands beside the name stays"
-            );
+            assert!(kept > 0, "{look:?}: what stands beside the name stays");
             let mut frame: RECT = zeroed();
             GetWindowRect(window, &mut frame);
             let (width, height) = (frame.right - frame.left, frame.bottom - frame.top);
@@ -757,6 +749,75 @@ fn a_name_that_takes_another_line_paints_what_it_moves_once_and_nothing_else() {
                     let left = unpainted(window);
                     assert!(left.is_empty(), "{look:?}, {what}: {left:?} are left");
                 });
+            }
+        });
+    }
+}
+
+#[test]
+fn a_download_window_fits_a_name_it_learns_later_and_is_left_alone_while_nothing_wraps_anew() {
+    for look in LOOKS {
+        on_shown_dialog(one_download, look, 420, |dialog| unsafe {
+            let window = dialog.hwnd;
+            let dlg = &*dialog.raw;
+            let DialogKind::Progress(f) = dialog.kind() else {
+                unreachable!()
+            };
+            let title = f.summary;
+            let frame = || {
+                let mut frame: RECT = zeroed();
+                GetWindowRect(window, &mut frame);
+                [frame.left, frame.top, frame.right, frame.bottom]
+            };
+            // What the name needs and what its title has.
+            let heights = || {
+                let place = child_rect(window, title);
+                (text_height(title), place.bottom - place.top)
+            };
+            rename_job(dialog, SHORT_NAME, JobState::Downloading);
+            settle(window);
+            let (line, title_line) = heights();
+            let small = frame();
+            for (name, lines) in [(LONG_NAME, 2), (SHORT_NAME, 1)] {
+                rename_job(dialog, name, JobState::Downloading);
+                assert_eq!(
+                    heights(),
+                    (lines * line, lines * title_line),
+                    "{look:?}, {lines}: the title shows every line of the name"
+                );
+                let fitted = frame();
+                assert_eq!(
+                    fitted[..3],
+                    small[..3],
+                    "{look:?}, {lines}: only the bottom of the window moves"
+                );
+                assert_eq!(
+                    fitted[3] > small[3],
+                    lines > 1,
+                    "{look:?}, {lines}: the window has the height for it"
+                );
+                assert_eq!(dlg.scroll_range.get(), 0, "{look:?}, {lines}");
+                let stale = stale_pixels(window, picture);
+                assert_eq!(stale, 0, "{look:?}, {lines}: wrong pixels");
+
+                let layouts = dlg.layout_pass.get();
+                let paints = paints_during(|| rename_job(dialog, name, JobState::Downloading));
+                let left = unpainted(window);
+                assert!(
+                    paints.is_empty() && left.is_empty(),
+                    "{look:?}, {lines}: the same again leaves {left:?} to paint"
+                );
+                let further = Job {
+                    name: name.into(),
+                    ..job("a", JobState::Downloading, 500)
+                };
+                refresh_with(dialog, vec![further]);
+                assert_eq!(
+                    dlg.layout_pass.get(),
+                    layouts,
+                    "{look:?}, {lines}: progress alone lays nothing out"
+                );
+                assert_eq!(frame(), fitted, "{look:?}, {lines}");
             }
         });
     }
