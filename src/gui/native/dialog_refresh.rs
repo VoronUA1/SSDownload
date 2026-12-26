@@ -267,18 +267,25 @@ pub(super) unsafe fn refresh_job_view(
             }
         }
     }
-    set_text(f.summary, &summary);
+    // Whether a text takes another number of lines than it did.
+    let mut rewrapped = false;
+    let mut write = |label: HWND, value: &str| {
+        if text(label) != value {
+            let before = text_height(label);
+            set_text(label, value);
+            rewrapped |= text_height(label) != before;
+        }
+    };
+    write(f.summary, &summary);
     let title = job_view_title(snapshot, &f.ids);
     if text(hwnd) != title {
         set_text(hwnd, &title);
     }
     let shown = job_view_job(snapshot, f);
-    set_text(f.source, &shown.map(job_source).unwrap_or_default());
+    write(f.source, &shown.map(job_source).unwrap_or_default());
     let facts = shown.map(job_facts).unwrap_or_default();
     for (value, fact) in f.facts.iter().zip(&facts) {
-        if text(*value) != *fact {
-            set_text(*value, fact);
-        }
+        write(*value, fact);
     }
     let segments = shown.map(segment_view).unwrap_or_default();
     if segments != f.segments {
@@ -425,9 +432,13 @@ pub(super) unsafe fn refresh_job_view(
     if reportable != was_shown {
         relayout = true;
     }
-    if relayout {
+    if relayout || rewrapped {
         let dlg = dialog_state(hwnd);
         if !dlg.is_null() {
+            if rewrapped {
+                fit_job_view(&mut *dlg);
+            }
+            // The window can have its height already, or no room for more.
             layout_dialog(&*dlg);
         }
     }
