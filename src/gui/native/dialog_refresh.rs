@@ -267,13 +267,14 @@ pub(super) unsafe fn refresh_job_view(
             }
         }
     }
-    // Whether a text takes another number of lines than it did.
-    let mut rewrapped = false;
+    // Whether what the window shows needs another height: a text takes another number of lines, or
+    // the details open.
+    let mut refit = false;
     let mut write = |label: HWND, value: &str| {
         if text(label) != value {
             let before = text_height(label);
             set_text(label, value);
-            rewrapped |= text_height(label) != before;
+            refit |= text_height(label) != before;
         }
     };
     write(f.summary, &summary);
@@ -295,7 +296,8 @@ pub(super) unsafe fn refresh_job_view(
     // A failure shows its reason, which only the details hold, once.
     let failed = shown.is_some_and(|job| job.state == JobState::Failed);
     if failed && !f.failure_shown && !f.details {
-        toggle_job_details(hwnd, f);
+        switch_job_details(f);
+        refit = true;
     }
     f.failure_shown = failed;
 
@@ -432,11 +434,11 @@ pub(super) unsafe fn refresh_job_view(
     if reportable != was_shown {
         relayout = true;
     }
-    if relayout || rewrapped {
+    if relayout || refit {
         let dlg = dialog_state(hwnd);
         if !dlg.is_null() {
-            if rewrapped {
-                fit_job_view(&mut *dlg);
+            if refit {
+                refit_job_view(&mut *dlg);
             }
             // The window can have its height already, or no room for more.
             layout_dialog(&*dlg);
@@ -1941,11 +1943,16 @@ pub(super) fn segment_view(job: &Job) -> SegmentView {
     }
 }
 
-/// Shows or hides the job view's status text and fits the window to it.
-pub(super) unsafe fn toggle_job_details(hwnd: HWND, f: &mut ProgressFields) {
+/// Shows or hides the job view's status text.
+unsafe fn switch_job_details(f: &mut ProgressFields) {
     f.details = !f.details;
     set_text(f.details_button, details_label(f.details));
     show_control(f.status, f.details);
+}
+
+/// Shows or hides the job view's status text and fits the window to it.
+pub(super) unsafe fn toggle_job_details(hwnd: HWND, f: &mut ProgressFields) {
+    switch_job_details(f);
     let dlg = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut DialogUi;
     if !dlg.is_null() {
         fit_job_view(&mut *dlg);

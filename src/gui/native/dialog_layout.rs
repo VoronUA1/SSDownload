@@ -3531,11 +3531,28 @@ pub(super) unsafe fn job_view_height(dlg: &DialogUi, f: &ProgressFields) -> i32 
 /// and it grows or shrinks at the bottom, within the work area. That height
 /// is also the least it can be made.
 pub(super) unsafe fn fit_job_view(dlg: &mut DialogUi) {
+    size_job_view(dlg, 0);
+}
+
+/// `fit_job_view` for a change that comes with the download and not from the user: the window
+/// keeps what it is taller than its least height, and a minimised or maximised one its size.
+pub(super) unsafe fn refit_job_view(dlg: &mut DialogUi) {
+    if IsIconic(dlg.hwnd) != 0 || IsZoomed(dlg.hwnd) != 0 {
+        return;
+    }
+    let mut rect: RECT = zeroed();
+    GetWindowRect(dlg.hwnd, &mut rect);
+    let extra = rect.bottom - rect.top - scale(dlg.design.1, dlg.dpi);
+    size_job_view(dlg, extra.max(0));
+}
+
+/// Makes the job view's window `extra` pixels taller than what it shows needs.
+unsafe fn size_job_view(dlg: &mut DialogUi, extra: i32) {
     let DialogKind::Progress(f) = &dlg.kind else {
         return;
     };
     dlg.design.1 = job_view_height(dlg, f) + SETTINGS_FRAME + 3;
-    let tall = scale(dlg.design.1, dlg.dpi);
+    let tall = scale(dlg.design.1, dlg.dpi) + extra;
     let mut rect: RECT = zeroed();
     GetWindowRect(dlg.hwnd, &mut rect);
     let mut info: MONITORINFO = zeroed();

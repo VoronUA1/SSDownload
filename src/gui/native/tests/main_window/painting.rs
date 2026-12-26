@@ -2,6 +2,7 @@
 //! is done and not only at the end, because the screen can show every one of them. And what a
 //! window still shows of its old size after it got another one, and whose frame it has.
 
+use super::super::command;
 use super::super::dialogs::{every_dialog, foreign_share, job, picture, refresh_with, unfold};
 use super::*;
 use crate::model::{PageLink, PageLinks};
@@ -643,6 +644,13 @@ const SHORT_NAME: &str = "film.mp4";
 const LONG_NAME: &str = "A film with a name that goes on and on, so that the title of its window \
                          takes a second line and every row below it moves down.mp4";
 
+/// The left, top, right and bottom of `window` on the screen.
+unsafe fn edges(window: HWND) -> [i32; 4] {
+    let mut frame: RECT = zeroed();
+    GetWindowRect(window, &mut frame);
+    [frame.left, frame.top, frame.right, frame.bottom]
+}
+
 /// Shows the download window's job with this name and state.
 unsafe fn rename_job(dialog: &HiddenDialog, name: &str, state: JobState) {
     let job = Job {
@@ -764,11 +772,7 @@ fn a_download_window_fits_a_name_it_learns_later_and_is_left_alone_while_nothing
                 unreachable!()
             };
             let title = f.summary;
-            let frame = || {
-                let mut frame: RECT = zeroed();
-                GetWindowRect(window, &mut frame);
-                [frame.left, frame.top, frame.right, frame.bottom]
-            };
+            let frame = || edges(window);
             // What the name needs and what its title has.
             let heights = || {
                 let place = child_rect(window, title);
@@ -820,6 +824,91 @@ fn a_download_window_fits_a_name_it_learns_later_and_is_left_alone_while_nothing
                 assert_eq!(frame(), fitted, "{look:?}, {lines}");
             }
         });
+    }
+}
+
+#[test]
+fn a_download_window_keeps_the_height_the_user_gave_it_while_the_download_goes_on() {
+    for look in LOOKS {
+        on_shown_dialog(one_download, look, 420, |dialog| unsafe {
+            let window = dialog.hwnd;
+            let height = || {
+                let [_, top, _, bottom] = edges(window);
+                bottom - top
+            };
+            let least = || scale((*dialog.raw).design.1, (*dialog.raw).dpi);
+            rename_job(dialog, SHORT_NAME, JobState::Downloading);
+            let small = height();
+            assert_eq!(small, least(), "{look:?}: the window opens fitted");
+            let [left, _, right, _] = edges(window);
+            resize(window, right - left, small + 90);
+
+            rename_job(dialog, LONG_NAME, JobState::Downloading);
+            assert!(least() > small, "{look:?}: the name takes another line");
+            assert_eq!(height(), least() + 90, "{look:?}: two lines");
+            rename_job(dialog, SHORT_NAME, JobState::Downloading);
+            assert_eq!(height(), small + 90, "{look:?}: one line again");
+            rename_job(dialog, SHORT_NAME, JobState::Failed);
+            assert!(least() > small, "{look:?}: a failure opens the details");
+            assert_eq!(height(), least() + 90, "{look:?}: the failure");
+            command(dialog, P_DETAILS);
+            assert_eq!(height(), least(), "{look:?}: the user folds the details");
+
+            // From the top of the screen to its bottom there is no room for another line.
+            let area = work_area(window).expect("the window stands on a monitor");
+            let (wide, tall) = (right - left, area.bottom - area.top);
+            let keep = SWP_NOZORDER | SWP_NOACTIVATE;
+            SetWindowPos(window, null_mut(), left, area.top, wide, tall, keep);
+            let full = edges(window);
+            rename_job(dialog, LONG_NAME, JobState::Failed);
+            assert_eq!(edges(window), full, "{look:?}: as tall as the screen");
+        });
+    }
+}
+
+#[test]
+fn a_minimised_or_maximised_download_window_keeps_its_size_while_the_download_goes_on() {
+    type State = unsafe extern "system" fn(HWND) -> BOOL;
+    let states: [(SHOW_WINDOW_CMD, State); 2] =
+        [(SW_SHOWMAXIMIZED, IsZoomed), (SW_SHOWMINIMIZED, IsIconic)];
+    // Wraps at the width of a maximised window too.
+    let endless = [LONG_NAME; 8].join(" ");
+    for look in LOOKS {
+        for (show, is_so) in states {
+            on_shown_dialog(one_download, look, 420, |dialog| unsafe {
+                let window = dialog.hwnd;
+                let height = || {
+                    let [_, top, _, bottom] = edges(window);
+                    bottom - top
+                };
+                let least = || scale((*dialog.raw).design.1, (*dialog.raw).dpi);
+                rename_job(dialog, SHORT_NAME, JobState::Downloading);
+                let [left, _, right, _] = edges(window);
+                resize(window, right - left, least() + 90);
+                let normal = height();
+
+                ShowWindow(window, show);
+                assert_ne!(is_so(window), 0, "{look:?}, {show}: it can be so");
+                let before = edges(window);
+                // The failure opens the details.
+                for (name, state) in [
+                    (endless.as_str(), JobState::Downloading),
+                    (SHORT_NAME, JobState::Failed),
+                ] {
+                    rename_job(dialog, name, state);
+                    assert_ne!(is_so(window), 0, "{look:?}, {show}: it stays so");
+                    assert_eq!(edges(window), before, "{look:?}, {show}, {state:?}");
+                }
+                ShowWindow(window, SW_RESTORE);
+                assert_eq!(height(), normal, "{look:?}, {show}: restored");
+                rename_job(dialog, LONG_NAME, JobState::Failed);
+                assert_eq!(
+                    height(),
+                    least() + 90,
+                    "{look:?}, {show}: fitted again with the next line, with the height the user gave it"
+                );
+            });
+        }
     }
 }
 
