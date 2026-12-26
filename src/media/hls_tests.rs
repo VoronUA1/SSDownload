@@ -3274,8 +3274,19 @@ fn runs_in_a_codec_that_mp4_cannot_hold_become_one_file_all_the_same() {
     );
 
     assert_eq!(result.path.extension().unwrap(), "mkv");
-    let bytes = path_bytes(&result.path).unwrap();
-    assert!(bytes > run.len() as u64 * 3 / 2, "{bytes} of {}", run.len());
+    let tools = tools::verified_toolchain(&fixture.paths, &TransferControl::default()).unwrap();
+    let probe = std::process::Command::new(&tools.ffprobe)
+        .args(["-v", "error", "-show_entries", "format=duration"])
+        .args(["-of", "csv=p=0"])
+        .arg(&result.path)
+        .output()
+        .unwrap();
+    let seconds: f64 = String::from_utf8_lossy(&probe.stdout)
+        .trim()
+        .parse()
+        .unwrap();
+    // A run has 4 s and is published without its last second, which may be unfinished.
+    assert!((5.5..6.5).contains(&seconds), "{seconds} s");
 }
 
 /// What a source delivers as media can be a text that names a file elsewhere, on a share of any
