@@ -58,12 +58,13 @@ fn check_tools(tools: &tools::VerifiedTools, scratch: &Path, run: &mut Run) -> R
     fs::write(&info, serde_json::to_vec(&info_document(&video, &audio)?)?)?;
     let output = scratch.join("out");
     let plugins = plugin_lease();
-    let mut args = common_args(
+    let common = common_args(
         &tools.deno,
         &tools.ffmpeg,
         plugin_folder(plugins.as_ref()),
         false,
     );
+    let mut args = with_client(&common, Client::Extractor);
     args.extend(load_info_args(&info, true));
     args.extend(["--windows-filenames".into(), "--no-overwrites".into()]);
     args.extend(marker_args());
@@ -592,6 +593,12 @@ mod tests {
             false,
         );
         assert!(download.starts_with(&common), "{download:?}");
+        assert!(
+            download
+                .windows(2)
+                .any(|pair| pair == ["--extractor-args", "generic:impersonate"]),
+            "{download:?}"
+        );
         for argument in marker_args()
             .iter()
             .chain(&["--enable-file-urls".to_owned()])

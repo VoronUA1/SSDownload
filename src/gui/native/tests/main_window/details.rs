@@ -3,6 +3,8 @@
 use super::super::dialogs::picture;
 use super::*;
 
+const ERROR_PAGE: usize = 2;
+
 /// The first line in view.
 unsafe fn first_line(edit: HWND) -> i32 {
     SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0) as i32
@@ -246,7 +248,6 @@ fn another_download_or_another_tab_starts_at_the_top_of_its_details() {
         if !in_modern {
             return;
         }
-        const ERROR_PAGE: usize = 2;
         read_on();
         open_page(window, ERROR_PAGE);
         at_the_top("another tab");
@@ -257,6 +258,29 @@ fn another_download_or_another_tab_starts_at_the_top_of_its_details() {
         assert_eq!(text(edit), error);
         at_the_top("the same text of another download");
     });
+}
+
+#[test]
+fn the_error_tab_names_the_site_whose_session_a_refused_download_may_need() {
+    on_main_window(
+        true,
+        |_| {},
+        |window| unsafe {
+            let mut job = sample_job("refused", JobState::Failed);
+            job.request.page_url = Some("https://player.example:8443/embed/7".into());
+            job.error = Some("SSD-MED-007 ERROR: HTTP Error 403: Forbidden".into());
+            window.show_jobs(vec![job]);
+            window.select_only("refused");
+            open_page(window, ERROR_PAGE);
+            let shown = text((*window.raw).details);
+            assert!(shown.starts_with("SSD-MED-007 "), "{shown}");
+            assert!(shown.contains(" player.example:8443"), "{shown}");
+            assert!(
+                shown.ends_with("ERROR: HTTP Error 403: Forbidden"),
+                "{shown}"
+            );
+        },
+    );
 }
 
 #[test]

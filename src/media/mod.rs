@@ -1034,7 +1034,12 @@ fn attempt(
     };
     let mut completed_files = HashSet::new();
     let mut last_path = None;
-    let clients = clients_for(&request.headers);
+    // An entry of a playlist that gets a 403 behind a finished one is not asked for as the next
+    // client, so the first run is already the one whose extractor impersonates a client.
+    let clients = match clients_for(&request.headers) {
+        [Client::Named, others @ ..] if request.playlist => others,
+        clients => clients,
+    };
     let mut impersonates = false;
     let mut fragment_restarts = 0u32;
     let mut stall_restarts = 0u32;
@@ -3018,22 +3023,32 @@ pub(crate) fn session_advice(
     error: &str,
     page_url: Option<&str>,
     cookies: &[ScopedCookie],
-) -> Option<&'static str> {
+) -> Option<String> {
     use crate::error_codes::{from_text, MED_007, NET_012};
-    if !cookies.is_empty() || page_url.is_none_or(str::is_empty) {
+    if !cookies.is_empty() {
         return None;
     }
+    let host = menu_host(page_url?)?;
     let code = from_text(error);
     let refused = code == Some(MED_007)
         || code == Some(NET_012)
         || error.contains("HTTP Error 401")
         || error.contains("HTTP Error: 401");
     refused.then(|| {
-        crate::i18n::ui(
-            "Site, tarayıcıdaki oturumunuzu istiyor olabilir. Eklentinin sağ tık menüsünden Bu site için oturum çerezlerine izin ver seçeneğini kullanıp indirmeyi sayfadan yeniden başlatın.",
-            "The site may need your browser session. Choose Allow session cookies for this site in the extension's context menu, then start the download from the page again.",
+        crate::i18n::ui_format!(
+            "Site, tarayıcıdaki oturumunuzu istiyor olabilir. Eklentinin sağ tık menüsünden {0} için oturum çerezlerine izin verip indirmeyi sayfadan yeniden başlatın.",
+            "The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.",
+            host
         )
     })
+}
+
+/// The site of `page_url` as the extension's menu names it: the host, with a port that is not
+/// the usual one, and nothing else of the address.
+pub(crate) fn menu_host(page_url: &str) -> Option<String> {
+    let url = url::Url::parse(page_url).ok()?;
+    (matches!(url.scheme(), "http" | "https") && url.has_host())
+        .then(|| url[url::Position::BeforeHost..url::Position::AfterPort].to_owned())
 }
 
 /// `error` with its [`session_advice`] before the technical text. The code stays in front, where
