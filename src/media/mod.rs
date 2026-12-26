@@ -2973,6 +2973,47 @@ pub(crate) fn failure_reading(error: &str) -> String {
     lower
 }
 
+/// What the user can do about a 401 or 403 for a request the browser handed over (it names its
+/// page) without session cookies. The app cannot tell a missing session from an expired address;
+/// starting again from the page helps with both.
+pub(crate) fn session_advice(
+    error: &str,
+    page_url: Option<&str>,
+    cookies: &[ScopedCookie],
+) -> Option<&'static str> {
+    use crate::error_codes::{from_text, MED_007, NET_012};
+    if !cookies.is_empty() || page_url.is_none_or(str::is_empty) {
+        return None;
+    }
+    let code = from_text(error);
+    let refused = code == Some(MED_007)
+        || code == Some(NET_012)
+        || error.contains("HTTP Error 401")
+        || error.contains("HTTP Error: 401");
+    refused.then(|| {
+        crate::i18n::ui(
+            "Site, tarayıcıdaki oturumunuzu istiyor olabilir. Eklentinin sağ tık menüsünden Bu site için oturum çerezlerine izin ver seçeneğini kullanıp indirmeyi sayfadan yeniden başlatın.",
+            "The site may need your browser session. Choose Allow session cookies for this site in the extension's context menu, then start the download from the page again.",
+        )
+    })
+}
+
+/// `error` with its [`session_advice`] before the technical text. The code stays in front, where
+/// it is read back from.
+pub(crate) fn with_session_advice(
+    error: &str,
+    page_url: Option<&str>,
+    cookies: &[ScopedCookie],
+) -> Option<String> {
+    let advice = session_advice(error, page_url, cookies)?;
+    Some(match error.split_once(char::is_whitespace) {
+        Some((code, text)) if crate::error_codes::from_text(error).is_some() => {
+            format!("{code} {advice} {text}")
+        }
+        _ => format!("{advice} {error}"),
+    })
+}
+
 pub(crate) fn classify_download_error(
     error: &str,
     request: &AddRequest,

@@ -6382,11 +6382,30 @@ fn short_error(job: &Job, value: &str) -> &'static str {
 /// The Error line of the details pane: the failure's code and short message, then what to
 /// do about it. The whole text stays in the error details.
 fn error_summary(job: &Job, error: &str) -> String {
-    let hint = short_error(job, error);
+    let mut hint = short_error(job, error).to_string();
+    if let Some(advice) = crate::media::session_advice(
+        error,
+        job.request.page_url.as_deref(),
+        &job.request.session_cookies,
+    ) {
+        hint.push(' ');
+        hint.push_str(advice);
+    }
     match crate::error_codes::from_text(error) {
         Some(code) => format!("{} - {hint}", crate::error_codes::labelled_message(code)),
-        None => hint.to_string(),
+        None => hint,
     }
+}
+
+/// The whole text of a job's failure, with what the user can do about a refusal before the
+/// technical part.
+fn failure_text(job: &Job, error: &str) -> String {
+    crate::media::with_session_advice(
+        error,
+        job.request.page_url.as_deref(),
+        &job.request.session_cookies,
+    )
+    .unwrap_or_else(|| error.to_owned())
 }
 
 fn display_url(value: &str) -> String {
@@ -7337,7 +7356,7 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
                 crate::i18n::ui("İş günlüğünü göster...", "Show job log..."),
             );
         }
-        error = job.error.clone();
+        error = job.error.as_deref().map(|error| failure_text(job, error));
         if error.is_some() {
             append(
                 menu,
@@ -7605,7 +7624,7 @@ unsafe fn modern_job_menu(
                 crate::i18n::ui("İş günlüğünü göster...", "Show job log..."),
             );
         }
-        error = job.error.clone();
+        error = job.error.as_deref().map(|error| failure_text(job, error));
         if error.is_some() {
             append(
                 menu,

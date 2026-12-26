@@ -325,7 +325,10 @@ pub(super) unsafe fn refresh_job_view(
                 detail.push_str(&crate::i18n::ui_format!(
                     "Hata: {message}\r\n",
                     "Error: {message}\r\n",
-                    message = without_component_names(message, &job_own_text(job, profile))
+                    message = without_component_names(
+                        &failure_text(job, message),
+                        &job_own_text(job, profile)
+                    )
                 ));
             }
             if job.state == JobState::Completed {
