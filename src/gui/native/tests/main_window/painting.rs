@@ -2,7 +2,7 @@
 //! is done and not only at the end, because the screen can show every one of them. And what a
 //! window still shows of its old size after it got another one, and whose frame it has.
 
-use super::super::dialogs::{every_dialog, foreign_share, picture, unfold};
+use super::super::dialogs::{every_dialog, foreign_share, job, picture, refresh_with, unfold};
 use super::*;
 use crate::model::{PageLink, PageLinks};
 use std::collections::BTreeSet;
@@ -573,6 +573,320 @@ fn the_main_window_shows_nothing_of_its_old_size() {
                         }
                     }
                     (*window.raw).splitting = None;
+                },
+            );
+        }
+    }
+}
+
+/// Each theme in each of its colour modes, as (Modern, dark).
+const LOOKS: [(bool, bool); 4] = [(false, false), (false, true), (true, false), (true, true)];
+
+fn mode_of(dark: bool) -> ColorMode {
+    if dark {
+        ColorMode::Dark
+    } else {
+        ColorMode::Light
+    }
+}
+
+/// Runs `body` in English on a shown dialog of `kind` that only `body` changes.
+fn on_shown_dialog<T: Send>(
+    kind: impl FnOnce() -> DialogKind + Send,
+    (in_modern, dark): (bool, bool),
+    height: i32,
+    body: impl FnOnce(&HiddenDialog) -> T + Send,
+) -> T {
+    let shown = || unsafe {
+        OleInitialize(null());
+        set_modern(in_modern);
+        let dialog = HiddenDialog::seeded(kind(), 760, height, |app| {
+            set_mode(app, mode_of(dark));
+        });
+        show_painted(dialog.hwnd);
+        KillTimer(dialog.hwnd, TIMER_DIALOG);
+        // A caret would blink between two pictures.
+        SetFocus(null_mut());
+        settle(dialog.hwnd);
+        let answer = body(&dialog);
+        drop(dialog);
+        OleUninitialize();
+        answer
+    };
+    on_private_desktop(|| with_common_controls_6(|| crate::i18n::with_language("en", shown)))
+}
+
+/// Waits until nothing in the shown `window` changes by itself, as a button does that fades into
+/// another state.
+unsafe fn settle(window: HWND) {
+    let start = Instant::now();
+    let (mut last, mut since) = (Vec::new(), start);
+    while since.elapsed() < Duration::from_millis(250) {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "it comes to rest"
+        );
+        let stale = stale_pixels(window, picture);
+        let now = picture(window);
+        if stale > 0 || now != last {
+            (last, since) = (now, Instant::now());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn one_download() -> DialogKind {
+    DialogKind::Progress(ProgressFields::new(vec!["a".into()]))
+}
+
+const SHORT_NAME: &str = "film.mp4";
+const LONG_NAME: &str = "A film with a name that goes on and on, so that the title of its window \
+                         takes a second line and every row below it moves down.mp4";
+
+/// Shows the download window's job with this name and state. The window is laid out again when the
+/// state changes.
+unsafe fn rename_job(dialog: &HiddenDialog, name: &str, state: JobState) {
+    let job = Job {
+        name: name.into(),
+        ..job("a", state, 0)
+    };
+    refresh_with(dialog, vec![job]);
+}
+
+#[test]
+fn the_rows_of_a_download_window_are_whole_when_its_name_takes_another_line() {
+    let mut faults = Vec::new();
+    for look in LOOKS {
+        let found = on_shown_dialog(one_download, look, 420, |dialog| unsafe {
+            let window = dialog.hwnd;
+            let DialogKind::Progress(f) = dialog.kind() else {
+                unreachable!()
+            };
+            let first_row = f.facts[0];
+            let top = || child_rect(window, first_row).top;
+            rename_job(dialog, SHORT_NAME, JobState::Downloading);
+            settle(window);
+            let mut found = Vec::new();
+            let mut check = |what: &str| {
+                let stale = stale_pixels(window, picture);
+                if stale > 0 {
+                    found.push(format!("{what}: {stale} pixels"));
+                }
+            };
+
+            let one_line = top();
+            rename_job(dialog, LONG_NAME, JobState::Paused);
+            assert!(top() > one_line, "{look:?}: the rows move down");
+            check("two lines");
+            let mut frame: RECT = zeroed();
+            GetWindowRect(window, &mut frame);
+            let (width, height) = (frame.right - frame.left, frame.bottom - frame.top);
+            resize(window, width + 300, height);
+            check("wider");
+            resize(window, width, height);
+            check("narrower");
+            resize(window, width, height + 100);
+            check("higher");
+            rename_job(dialog, SHORT_NAME, JobState::Downloading);
+            assert_eq!(top(), one_line, "{look:?}: the rows move back up");
+            check("one line again");
+            found
+        });
+        faults.extend(found.into_iter().map(|fault| format!("{look:?}, {fault}")));
+    }
+    assert!(faults.is_empty(), "(modern, dark), {faults:#?}");
+}
+
+#[test]
+fn a_name_that_takes_another_line_paints_what_it_moves_once_and_nothing_else() {
+    for look in LOOKS {
+        on_shown_dialog(one_download, look, 420, |dialog| unsafe {
+            let window = dialog.hwnd;
+            rename_job(dialog, SHORT_NAME, JobState::Downloading);
+            rename_job(dialog, LONG_NAME, JobState::Downloading);
+            settle(window);
+            let painted_once = |what: &str, act: &dyn Fn()| {
+                let paints = paints_during(|| {
+                    act();
+                    let rest = RDW_UPDATENOW | RDW_ALLCHILDREN;
+                    RedrawWindow(window, null(), null_mut(), rest);
+                });
+                let mut painted = BTreeSet::new();
+                for paint in &paints {
+                    assert!(
+                        painted.insert(paint.window as usize),
+                        "{look:?}, {what}: control {} is painted twice",
+                        GetDlgCtrlID(paint.window)
+                    );
+                }
+                painted
+            };
+            let before = placement(window);
+            let painted = painted_once("two lines", &|| layout_dialog(&*dialog.raw));
+            let after = placement(window);
+            // The system's scroll bar, which only a light window has, takes room from all of it.
+            let same_size = after.client == before.client;
+            assert!(same_size || !look.1, "{look:?}");
+            let mut kept = 0;
+            for control in &after.controls {
+                let moved = !before.controls.contains(control);
+                kept += usize::from(!moved);
+                if moved || same_size {
+                    assert_eq!(
+                        painted.contains(&(control.0 as usize)),
+                        moved,
+                        "{look:?}: whether control {} is painted",
+                        GetDlgCtrlID(control.0)
+                    );
+                }
+            }
+            assert!(kept < after.controls.len(), "{look:?}: the rows move down");
+            assert!(
+                !same_size || kept > 0,
+                "{look:?}: what stands beside the name stays"
+            );
+            let mut frame: RECT = zeroed();
+            GetWindowRect(window, &mut frame);
+            let (width, height) = (frame.right - frame.left, frame.bottom - frame.top);
+            for (what, width, height) in [
+                ("wider", width + 120, height),
+                ("higher", width + 120, height + 90),
+            ] {
+                painted_once(what, &|| {
+                    resize(window, width, height);
+                    let left = unpainted(window);
+                    assert!(left.is_empty(), "{look:?}, {what}: {left:?} are left");
+                });
+            }
+        });
+    }
+}
+
+/// How many pixels each way of laying the shown dialog `window` out again leaves wrong.
+unsafe fn wrong_after_a_layout(window: HWND) -> Vec<String> {
+    let dlg = &*dialog_state(window);
+    let mut found = Vec::new();
+    let mut check = |what: &str| {
+        let stale = stale_pixels(window, picture);
+        if stale > 0 {
+            found.push(format!("{what}: {stale} pixels"));
+        }
+    };
+    let mut frame: RECT = zeroed();
+    GetWindowRect(window, &mut frame);
+    let (width, low) = (frame.right - frame.left, frame.bottom - frame.top);
+    resize(window, width, low + 320);
+    check("higher");
+    resize(window, width + 90, low + 320);
+    check("wider");
+    resize(window, width, low + 320);
+    check("narrower");
+    resize(window, width, low);
+    check("lower");
+    scroll_dialog(dlg, 40);
+    check("scrolled");
+    layout_dialog(dlg);
+    check("laid out while scrolled");
+    scroll_dialog(dlg, 0);
+    check("scrolled back");
+    if matches!(dlg.kind, DialogKind::Add(_) | DialogKind::Media(_)) {
+        for what in ["unfolded", "folded"] {
+            SendMessageW(window, WM_COMMAND, D_ADVANCED as usize, 0);
+            check(what);
+        }
+    }
+    found
+}
+
+#[test]
+fn a_dialog_that_is_laid_out_again_while_it_is_shown_shows_every_control_whole() {
+    let mut faults = Vec::new();
+    for look in LOOKS {
+        for (title, kind) in every_dialog() {
+            // Too low for most pages, so that they scroll.
+            let found = on_shown_dialog(kind, look, 300, |dialog| unsafe {
+                wrong_after_a_layout(dialog.hwnd)
+            });
+            let what = format!("{title}, {look:?}");
+            faults.extend(found.into_iter().map(|fault| format!("{what}, {fault}")));
+        }
+        let (in_modern, dark) = look;
+        let found = on_main_window(
+            in_modern,
+            |app| set_mode(app, mode_of(dark)),
+            |window| unsafe {
+                let links = open_links(window);
+                KillTimer(links, TIMER_DIALOG);
+                SetFocus(null_mut());
+                settle(links);
+                wrong_after_a_layout(links)
+            },
+        );
+        faults.extend(
+            found
+                .into_iter()
+                .map(|fault| format!("Links of a page, {look:?}, {fault}")),
+        );
+    }
+    assert!(faults.is_empty(), "(modern, dark), {faults:#?}");
+}
+
+#[test]
+fn the_controls_of_an_alert_on_a_monitor_of_another_scale_are_whole() {
+    for (in_modern, dark) in LOOKS {
+        on_main_window(
+            in_modern,
+            |app| set_mode(app, mode_of(dark)),
+            |window| unsafe {
+                let stale = Rc::new(RefCell::new(None));
+                let found = stale.clone();
+                when_shown(CLASS_ALERT, move |alert| {
+                    let ui = GetWindowLongPtrW(alert, GWLP_USERDATA) as *const AlertUi;
+                    let dpi = (*ui).dpi as usize;
+                    settle(alert);
+                    let moved = [dpi * 2, dpi].map(|to| {
+                        let mut place: RECT = zeroed();
+                        GetWindowRect(alert, &mut place);
+                        let place = &place as *const RECT as isize;
+                        SendMessageW(alert, WM_DPICHANGED, (to << 16) | to, place);
+                        stale_pixels(alert, picture)
+                    });
+                    *found.borrow_mut() = Some(moved);
+                    SendMessageW(alert, WM_COMMAND, IDCANCEL as usize, 0);
+                });
+                let style = MB_YESNOCANCEL | MB_ICONWARNING;
+                run_alert(window.hwnd, "A message", "Title", style);
+                let stale = stale.take().expect("the alert is shown");
+                assert_eq!(
+                    stale,
+                    [0, 0],
+                    "modern {in_modern}, dark {dark}: to twice the scale and back"
+                );
+            },
+        );
+    }
+}
+
+#[test]
+fn the_selected_rows_of_the_job_list_end_at_its_edge_after_a_resize() {
+    for in_modern in [false, true] {
+        for mode in [ColorMode::Light, ColorMode::Dark] {
+            on_main_window(
+                in_modern,
+                |app| set_mode(app, mode),
+                |window| unsafe {
+                    list_downloads(window);
+                    window.select_all();
+                    resize(window.hwnd, 900, 700);
+                    settle(window.hwnd);
+                    for (width, height) in [(800, 600), (1200, 900), (900, 900)] {
+                        resize(window.hwnd, width, height);
+                        let stale = stale_pixels(window.hwnd, picture);
+                        assert_eq!(
+                            stale, 0,
+                            "modern {in_modern}, {mode:?}, {width} wide and {height} high"
+                        );
+                    }
                 },
             );
         }

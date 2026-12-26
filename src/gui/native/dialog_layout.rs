@@ -3,6 +3,10 @@
 use super::*;
 
 pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
+    repaint_moved(dlg.hwnd, || place_controls(dlg));
+}
+
+unsafe fn place_controls(dlg: &DialogUi) {
     let pass = dlg.layout_pass.get().wrapping_add(1);
     dlg.layout_pass.set(pass);
     let mut r: RECT = zeroed();

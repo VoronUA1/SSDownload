@@ -565,7 +565,7 @@ unsafe fn alert_dpi_changed(ui: &mut AlertUi, dpi: u32, suggested: &RECT) {
         height,
         SWP_NOZORDER | SWP_NOACTIVATE,
     );
-    alert_layout(ui);
+    repaint_moved(ui.hwnd, || alert_layout(ui));
     // The command bar is painted at the bottom of the client area, so its place follows the height.
     InvalidateRect(ui.hwnd, null(), 1);
 }
