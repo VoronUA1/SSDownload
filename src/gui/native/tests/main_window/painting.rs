@@ -827,6 +827,16 @@ fn a_download_window_fits_a_name_it_learns_later_and_is_left_alone_while_nothing
     }
 }
 
+/// How many pixels the user makes the download window taller. With its details open it still has
+/// room for them on a screen whose work area is 720 pixels high.
+const TALLER: i32 = 40;
+
+/// The height of the work area of the monitor `window` stands on, which a fitted window stays in.
+unsafe fn room_on_screen(window: HWND) -> i32 {
+    let area = work_area(window).expect("the window stands on a monitor");
+    area.bottom - area.top
+}
+
 #[test]
 fn a_download_window_keeps_the_height_the_user_gave_it_while_the_download_goes_on() {
     for look in LOOKS {
@@ -837,31 +847,43 @@ fn a_download_window_keeps_the_height_the_user_gave_it_while_the_download_goes_o
                 bottom - top
             };
             let least = || scale((*dialog.raw).design.1, (*dialog.raw).dpi);
+            let room = room_on_screen(window);
             rename_job(dialog, SHORT_NAME, JobState::Downloading);
-            let small = height();
-            assert_eq!(small, least(), "{look:?}: the window opens fitted");
+            let small = least();
+            assert_eq!(height(), small.min(room), "{look:?}: it opens fitted");
             let [left, _, right, _] = edges(window);
-            resize(window, right - left, small + 90);
+            resize(window, right - left, small + TALLER);
 
+            let mut taller = TALLER;
+            let mut check = |what: &str| {
+                let tall = (least() + taller).min(room);
+                assert_eq!(height(), tall, "{look:?}: {what}");
+                // The window does not get back what the screen had no room for.
+                taller = (tall - least()).max(0);
+            };
             rename_job(dialog, LONG_NAME, JobState::Downloading);
             assert!(least() > small, "{look:?}: the name takes another line");
-            assert_eq!(height(), least() + 90, "{look:?}: two lines");
+            check("two lines");
             rename_job(dialog, SHORT_NAME, JobState::Downloading);
-            assert_eq!(height(), small + 90, "{look:?}: one line again");
+            assert_eq!(least(), small, "{look:?}: the name takes one line");
+            check("one line again");
             rename_job(dialog, SHORT_NAME, JobState::Failed);
             assert!(least() > small, "{look:?}: a failure opens the details");
-            assert_eq!(height(), least() + 90, "{look:?}: the failure");
+            check("the failure");
             command(dialog, P_DETAILS);
-            assert_eq!(height(), least(), "{look:?}: the user folds the details");
+            let folded = least().min(room);
+            assert_eq!(height(), folded, "{look:?}: the user folds the details");
 
             // From the top of the screen to its bottom there is no room for another line.
-            let area = work_area(window).expect("the window stands on a monitor");
-            let (wide, tall) = (right - left, area.bottom - area.top);
+            let top = work_area(window).map_or(0, |area| area.top);
             let keep = SWP_NOZORDER | SWP_NOACTIVATE;
-            SetWindowPos(window, null_mut(), left, area.top, wide, tall, keep);
-            let full = edges(window);
+            SetWindowPos(window, null_mut(), left, top, right - left, room, keep);
             rename_job(dialog, LONG_NAME, JobState::Failed);
-            assert_eq!(edges(window), full, "{look:?}: as tall as the screen");
+            assert_eq!(
+                edges(window),
+                [left, top, right, top + room],
+                "{look:?}: as tall as the screen"
+            );
         });
     }
 }
@@ -882,10 +904,12 @@ fn a_minimised_or_maximised_download_window_keeps_its_size_while_the_download_go
                     bottom - top
                 };
                 let least = || scale((*dialog.raw).design.1, (*dialog.raw).dpi);
+                let room = room_on_screen(window);
                 rename_job(dialog, SHORT_NAME, JobState::Downloading);
                 let [left, _, right, _] = edges(window);
-                resize(window, right - left, least() + 90);
-                let normal = height();
+                let normal = least() + TALLER;
+                resize(window, right - left, normal);
+                assert_eq!(height(), normal, "{look:?}, {show}: made taller");
 
                 ShowWindow(window, show);
                 assert_ne!(is_so(window), 0, "{look:?}, {show}: it can be so");
@@ -904,7 +928,7 @@ fn a_minimised_or_maximised_download_window_keeps_its_size_while_the_download_go
                 rename_job(dialog, LONG_NAME, JobState::Failed);
                 assert_eq!(
                     height(),
-                    least() + 90,
+                    (least() + TALLER).min(room),
                     "{look:?}, {show}: fitted again with the next line, with the height the user gave it"
                 );
             });
