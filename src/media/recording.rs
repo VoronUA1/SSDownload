@@ -433,8 +433,8 @@ pub(super) struct Reconnects {
     misses: usize,
     /// The source did not come back, and nothing said that the stream had ended.
     pub(super) given_up: bool,
-    /// The source answers only a connection that looks like a browser's.
-    pub(super) as_browser: bool,
+    /// How many of the clients of [`clients_for`] the source answered with a 403.
+    pub(super) refused_clients: usize,
     /// The fragments the source no longer had.
     pub(super) skipped: BTreeSet<u64>,
     /// A run has begun since the job was started.

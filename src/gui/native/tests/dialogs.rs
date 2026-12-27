@@ -69,7 +69,7 @@ unsafe fn keyboard_works(dialog: &HiddenDialog) -> bool {
         && IsWindowVisible(focus) != 0
 }
 
-fn job(id: &str, state: JobState, downloaded: u64) -> Job {
+pub(super) fn job(id: &str, state: JobState, downloaded: u64) -> Job {
     Job {
         downloaded,
         total: Some(1000),
@@ -78,7 +78,7 @@ fn job(id: &str, state: JobState, downloaded: u64) -> Job {
 }
 
 /// Refreshes a download window from `jobs`.
-unsafe fn refresh_with(dialog: &HiddenDialog, jobs: Vec<Job>) {
+pub(super) unsafe fn refresh_with(dialog: &HiddenDialog, jobs: Vec<Job>) {
     let mut snapshot = dialog.app().snapshot();
     snapshot.jobs = std::sync::Arc::new(jobs);
     let DialogKind::Progress(f) = &mut (*dialog.raw).kind else {

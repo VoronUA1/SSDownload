@@ -267,18 +267,26 @@ pub(super) unsafe fn refresh_job_view(
             }
         }
     }
-    set_text(f.summary, &summary);
+    // Whether what the window shows needs another height: a text takes another number of lines, or
+    // the details open.
+    let mut refit = false;
+    let mut write = |label: HWND, value: &str| {
+        if text(label) != value {
+            let before = text_height(label);
+            set_text(label, value);
+            refit |= text_height(label) != before;
+        }
+    };
+    write(f.summary, &summary);
     let title = job_view_title(snapshot, &f.ids);
     if text(hwnd) != title {
         set_text(hwnd, &title);
     }
     let shown = job_view_job(snapshot, f);
-    set_text(f.source, &shown.map(job_source).unwrap_or_default());
+    write(f.source, &shown.map(job_source).unwrap_or_default());
     let facts = shown.map(job_facts).unwrap_or_default();
     for (value, fact) in f.facts.iter().zip(&facts) {
-        if text(*value) != *fact {
-            set_text(*value, fact);
-        }
+        write(*value, fact);
     }
     let segments = shown.map(segment_view).unwrap_or_default();
     if segments != f.segments {
@@ -288,7 +296,8 @@ pub(super) unsafe fn refresh_job_view(
     // A failure shows its reason, which only the details hold, once.
     let failed = shown.is_some_and(|job| job.state == JobState::Failed);
     if failed && !f.failure_shown && !f.details {
-        toggle_job_details(hwnd, f);
+        switch_job_details(f);
+        refit = true;
     }
     f.failure_shown = failed;
 
@@ -325,7 +334,10 @@ pub(super) unsafe fn refresh_job_view(
                 detail.push_str(&crate::i18n::ui_format!(
                     "Hata: {message}\r\n",
                     "Error: {message}\r\n",
-                    message = without_component_names(message, &job_own_text(job, profile))
+                    message = without_component_names(
+                        &failure_text(job, message),
+                        &job_own_text(job, profile)
+                    )
                 ));
             }
             if job.state == JobState::Completed {
@@ -422,9 +434,13 @@ pub(super) unsafe fn refresh_job_view(
     if reportable != was_shown {
         relayout = true;
     }
-    if relayout {
+    if relayout || refit {
         let dlg = dialog_state(hwnd);
         if !dlg.is_null() {
+            if refit {
+                refit_job_view(&mut *dlg);
+            }
+            // The window can have its height already, or no room for more.
             layout_dialog(&*dlg);
         }
     }
@@ -1927,11 +1943,16 @@ pub(super) fn segment_view(job: &Job) -> SegmentView {
     }
 }
 
-/// Shows or hides the job view's status text and fits the window to it.
-pub(super) unsafe fn toggle_job_details(hwnd: HWND, f: &mut ProgressFields) {
+/// Shows or hides the job view's status text.
+unsafe fn switch_job_details(f: &mut ProgressFields) {
     f.details = !f.details;
     set_text(f.details_button, details_label(f.details));
     show_control(f.status, f.details);
+}
+
+/// Shows or hides the job view's status text and fits the window to it.
+pub(super) unsafe fn toggle_job_details(hwnd: HWND, f: &mut ProgressFields) {
+    switch_job_details(f);
     let dlg = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut DialogUi;
     if !dlg.is_null() {
         fit_job_view(&mut *dlg);

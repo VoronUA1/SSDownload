@@ -4216,9 +4216,17 @@ unsafe fn layout_modern(ui: &MainUi) {
         lines * line,
         repaint,
     ));
+    let mut list: RECT = zeroed();
+    GetClientRect(ui.list, &mut list);
+    let width = list.right;
     apply_moves(&moves);
     fit_combo_height(ui.filter, filter_height);
     fit_last_column(ui);
+    GetClientRect(ui.list, &mut list);
+    if list.right != width {
+        // The plate of a selected row is rounded at the edge of the list.
+        InvalidateRect(ui.list, null(), 0);
+    }
     SendMessageW(ui.status, WM_SIZE, 0, 0);
     // As in Classic, the batch can move the details over the status line.
     InvalidateRect(ui.status, null(), 1);
@@ -5589,10 +5597,13 @@ fn profile_text(profile: &Path, settings: &Settings) -> OwnText {
     own
 }
 
-/// What the user owns in text about `job`: its address, name and path, the folder that holds it
-/// and the folder of the profile. The filter of the program names leaves these as they are.
+/// What the user owns in text about `job`: its address, name and path, the site of its page, the
+/// folder that holds it and the folder of the profile. The filter of the program names leaves
+/// these as they are.
 fn job_own_text(job: &Job, profile: &Path) -> OwnText {
     let mut own = OwnText::profile(profile);
+    let page = job.request.page_url.as_deref();
+    own.strings.extend(page.and_then(crate::media::menu_host));
     own.strings.extend([
         job.request.url.clone(),
         job.name.clone(),
@@ -6382,11 +6393,27 @@ fn short_error(job: &Job, value: &str) -> &'static str {
 /// The Error line of the details pane: the failure's code and short message, then what to
 /// do about it. The whole text stays in the error details.
 fn error_summary(job: &Job, error: &str) -> String {
-    let hint = short_error(job, error);
+    let hint = crate::media::session_advice(
+        error,
+        job.request.page_url.as_deref(),
+        &job.request.session_cookies,
+    )
+    .unwrap_or_else(|| short_error(job, error).to_string());
     match crate::error_codes::from_text(error) {
         Some(code) => format!("{} - {hint}", crate::error_codes::labelled_message(code)),
-        None => hint.to_string(),
+        None => hint,
     }
+}
+
+/// The whole text of a job's failure, with what the user can do about a refusal before the
+/// technical part.
+fn failure_text(job: &Job, error: &str) -> String {
+    crate::media::with_session_advice(
+        error,
+        job.request.page_url.as_deref(),
+        &job.request.session_cookies,
+    )
+    .unwrap_or_else(|| error.to_owned())
 }
 
 fn display_url(value: &str) -> String {
@@ -6511,11 +6538,12 @@ unsafe fn update_details(ui: &MainUi) {
                 }
             }
             (_, [job]) => match &job.error {
-                Some(error) => {
-                    without_component_names(error, &job_own_text(job, &ui.app.paths().base_dir))
-                        .replace("\r\n", "\n")
-                        .replace('\n', "\r\n")
-                }
+                Some(error) => without_component_names(
+                    &failure_text(job, error),
+                    &job_own_text(job, &ui.app.paths().base_dir),
+                )
+                .replace("\r\n", "\n")
+                .replace('\n', "\r\n"),
                 None => crate::i18n::ui(
                     "Bu indirme için bir hata kaydedilmedi.",
                     "No error was recorded for this download.",
@@ -7337,7 +7365,7 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
                 crate::i18n::ui("İş günlüğünü göster...", "Show job log..."),
             );
         }
-        error = job.error.clone();
+        error = job.error.as_deref().map(|error| failure_text(job, error));
         if error.is_some() {
             append(
                 menu,
@@ -7605,7 +7633,7 @@ unsafe fn modern_job_menu(
                 crate::i18n::ui("İş günlüğünü göster...", "Show job log..."),
             );
         }
-        error = job.error.clone();
+        error = job.error.as_deref().map(|error| failure_text(job, error));
         if error.is_some() {
             append(
                 menu,
@@ -10162,6 +10190,9 @@ unsafe extern "system" fn dialog_proc(
             if modern() || dialog_is_dark(dlg) {
                 InvalidateRect(hwnd, null(), 1);
             }
+            // At once: Windows erases the surface as soon as this returns, and a control that moved
+            // would be missing until its turn to paint comes.
+            RedrawWindow(hwnd, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN);
             0
         }
         WM_DPICHANGED => {
@@ -10405,6 +10436,88 @@ unsafe fn paint_again(hwnd: HWND) {
         null_mut(),
         RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW,
     );
+}
+
+/// Where the shown controls of a window stand, and what else a layout changes in its picture.
+struct Placement {
+    client: (i32, i32),
+    /// The position, the page and the end of its scroll bar.
+    bar: (i32, u32, i32),
+    /// Each control with its place and the part of it that its window region leaves.
+    controls: Vec<(HWND, [i32; 4], [i32; 4])>,
+}
+
+unsafe fn placement(window: HWND) -> Placement {
+    let sides = |rect: RECT| [rect.left, rect.top, rect.right, rect.bottom];
+    let mut client: RECT = zeroed();
+    GetClientRect(window, &mut client);
+    let mut bar: SCROLLINFO = zeroed();
+    bar.cbSize = size_of::<SCROLLINFO>() as u32;
+    bar.fMask = SIF_ALL;
+    GetScrollInfo(window, SB_VERT, &mut bar);
+    let mut controls = Vec::new();
+    let mut child = GetWindow(window, GW_CHILD);
+    while !child.is_null() {
+        if GetWindowLongPtrW(child, GWL_STYLE) as u32 & WS_VISIBLE != 0 {
+            let mut region: RECT = zeroed();
+            GetWindowRgnBox(child, &mut region);
+            controls.push((child, sides(child_rect(window, child)), sides(region)));
+        }
+        child = GetWindow(child, GW_HWNDNEXT);
+    }
+    Placement {
+        client: (client.right, client.bottom),
+        bar: (bar.nPos, bar.nPage, bar.nMax),
+        controls,
+    }
+}
+
+unsafe extern "system" fn note_unpainted(hwnd: HWND, found: LPARAM) -> BOOL {
+    if GetUpdateRect(hwnd, null_mut(), 0) != 0 {
+        (*(found as *mut Vec<HWND>)).push(hwnd);
+    }
+    1
+}
+
+/// Runs `place`, which moves, shows and hides controls of `window`, and has what that changed
+/// painted again, once. A control that moves on the screen takes the pixels of its old place along
+/// and counts as painted, but while the controls move one after another an earlier one can stand
+/// there already. So the window keeps its picture until all of them are in place.
+unsafe fn repaint_moved(window: HWND, place: impl FnOnce()) {
+    // Ending the pause shows a window, so one that is hidden gets none.
+    if IsWindowVisible(window) == 0 {
+        place();
+        return;
+    }
+    let before = placement(window);
+    // The pause drops what still waits to be painted.
+    let mut unpainted: Vec<HWND> = Vec::new();
+    let found = &mut unpainted as *mut _ as LPARAM;
+    note_unpainted(window, found);
+    EnumChildWindows(window, Some(note_unpainted), found);
+    SendMessageW(window, WM_SETREDRAW, 0, 0);
+    place();
+    SendMessageW(window, WM_SETREDRAW, 1, 0);
+    let after = placement(window);
+    let paint = |hwnd: HWND, controls: u32| {
+        let what = RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | controls;
+        RedrawWindow(hwnd, null(), null_mut(), what);
+    };
+    if after.client != before.client {
+        paint(window, RDW_ALLCHILDREN);
+        return;
+    }
+    if after.bar != before.bar || after.controls != before.controls {
+        paint(window, RDW_NOCHILDREN);
+    }
+    for hwnd in unpainted {
+        paint(hwnd, RDW_NOCHILDREN);
+    }
+    for control in &after.controls {
+        if !before.controls.contains(control) {
+            paint(control.0, RDW_ALLCHILDREN);
+        }
+    }
 }
 
 unsafe fn apply_dialog_scheme(dlg: &DialogUi, dark: bool) {
@@ -11221,6 +11334,8 @@ unsafe fn dialog_own_text(dlg: &DialogUi) -> OwnText {
         DialogKind::PageLinks(f) => own.strings.push(typed(f.dir)),
         DialogKind::Media(f) => {
             own.strings.extend([f.base.url.clone(), typed(f.name)]);
+            let page = f.base.page_url.as_deref();
+            own.strings.extend(page.and_then(crate::media::menu_host));
             own.strings
                 .extend(f.base.directory.iter().map(|dir| dir.display().to_string()));
         }

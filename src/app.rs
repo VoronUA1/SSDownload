@@ -628,19 +628,20 @@ impl App {
                                 info.title
                             );
                             ui.media = Some(info);
-                            (text, false)
+                            (text.clone(), text, false)
                         }
                         Err(error) => {
                             let code =
                                 crate::error_codes::code_of(&error).map(|code| code.to_string());
-                            let text = crate::logging::sanitize(&analysis_failure_text(&error));
+                            let (text, logged) = analysis_failure_texts(&error, &request);
+                            let text = crate::logging::sanitize(&text);
                             ui.inspect_error = Some(text.clone());
                             ui.inspect_error_code = code;
-                            (text, true)
+                            (text, logged, true)
                         }
                     }
                 };
-                app.message(text.0, text.1);
+                app.message_logged_as(&text.0, &text.1, text.2);
             })
             .inspect_err(|_error| {
                 let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
@@ -1669,39 +1670,38 @@ impl App {
         (accepted, rejected)
     }
     pub(crate) fn message(&self, text: String, error: bool) {
-        let text = crate::logging::sanitize(&text);
+        self.message_logged_as(&text, &text, error);
+    }
+    /// Tells the user `text` and keeps `logged` of it in the log.
+    fn message_logged_as(&self, text: &str, logged: &str, error: bool) {
+        let text = crate::logging::sanitize(text);
+        let logged = crate::logging::sanitize(logged);
         let code = crate::error_codes::from_text(&text);
         {
             let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
             let id = ui.next_message;
             ui.next_message = ui.next_message.wrapping_add(1);
-            ui.messages.push(UserMessage {
-                id,
-                text: text.clone(),
-                error,
-            });
+            ui.messages.push(UserMessage { id, text, error });
             if ui.messages.len() > 80 {
                 ui.messages.remove(0);
             }
         }
         match (error, code) {
-            (true, Some(code)) => crate::logging::record(crate::logging::Event::failure(
-                "app.message",
-                code,
-                text.clone(),
-            )),
-            (true, None) => crate::logging::record(
-                crate::logging::Event::warn("app.message").detail(text.clone()),
-            ),
+            (true, Some(code)) => {
+                crate::logging::record(crate::logging::Event::failure("app.message", code, logged))
+            }
+            (true, None) => {
+                crate::logging::record(crate::logging::Event::warn("app.message").detail(logged))
+            }
             (false, Some(code)) => crate::logging::record(
                 crate::logging::Event::info("app.message")
                     .code(code)
                     .outcome(crate::logging::Outcome::Ok)
-                    .detail(text.clone()),
+                    .detail(logged),
             ),
-            (false, None) => crate::logging::record(
-                crate::logging::Event::info("app.message").detail(text.clone()),
-            ),
+            (false, None) => {
+                crate::logging::record(crate::logging::Event::info("app.message").detail(logged))
+            }
         }
         self.hint_when_repeated(code);
     }
@@ -1783,16 +1783,27 @@ impl App {
 }
 
 /// The text of a failed analysis. A site can stop working because the extractor is out of date, so
-/// a failure of the extractor names the entry that brings the newest one.
-fn analysis_failure_text(error: &anyhow::Error) -> String {
-    if crate::error_codes::code_of(error) != Some(crate::error_codes::MED_006) {
-        return format!("{error:#}");
+/// a failure of the extractor names the entry that brings the newest one. A refusal that the
+/// site's session may lift says so instead.
+///
+/// The second text is the one for the log. The advice names the site outside an address, where
+/// the log does not find a host it has to hide, so the log gets the failure without it.
+fn analysis_failure_texts(error: &anyhow::Error, request: &InspectRequest) -> (String, String) {
+    let text = format!("{error:#}");
+    if let Some(advised) =
+        media::with_session_advice(&text, request.page_url.as_deref(), &request.session_cookies)
+    {
+        return (advised, text);
     }
-    crate::i18n::ui_format!(
+    if crate::error_codes::code_of(error) != Some(crate::error_codes::MED_006) {
+        return (text.clone(), text);
+    }
+    let text = crate::i18n::ui_format!(
         "{error:#} · Site daha önce çalışıyorduysa Araçlar > Medya desteğini kur veya güncelle ile en yeni bileşenleri alın.",
         "{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.",
         error = error
-    )
+    );
+    (text.clone(), text)
 }
 
 /// What the video and audio support says when it could not be prepared. A refused secure
@@ -2640,12 +2651,96 @@ mod tests {
                 crate::error_codes::MED_006,
                 "ERROR: Unable to extract the player",
             );
-            let text = analysis_failure_text(&extractor.context("Media analysis"));
+            let typed = InspectRequest::default();
+            let (text, _) = analysis_failure_texts(&extractor.context("Media analysis"), &typed);
             assert!(text.contains("Unable to extract the player"), "{text}");
             assert!(text.contains(hint), "{text}");
             let offline = crate::error_codes::coded(crate::error_codes::NET_001, "no route");
-            assert!(!analysis_failure_text(&offline).contains(hint));
+            assert!(!analysis_failure_texts(&offline, &typed).0.contains(hint));
         });
+    }
+
+    #[test]
+    fn a_refused_analysis_names_the_session_only_for_a_handover_without_cookies() {
+        let handed_over = InspectRequest {
+            url: "https://site.example/api/master.m3u8".into(),
+            page_url: Some("https://site.example/embed/7".into()),
+            ..InspectRequest::default()
+        };
+        let with_cookies = InspectRequest {
+            session_cookies: vec![ScopedCookie {
+                name: "session".into(),
+                value: "private".into(),
+                domain: "site.example".into(),
+                path: "/".into(),
+                secure: true,
+                http_only: true,
+                host_only: true,
+                expires: None,
+                store_id: Some("0".into()),
+                partition_key: None,
+                partition_cross_site: false,
+            }],
+            ..handed_over.clone()
+        };
+        let typed = InspectRequest {
+            page_url: None,
+            ..handed_over.clone()
+        };
+        let label = "allow session cookies for site.example, then";
+        crate::i18n::with_language("en", || {
+            for (status, code) in [
+                ("401: Unauthorized", crate::error_codes::MED_006),
+                ("403: Forbidden", crate::error_codes::MED_007),
+            ] {
+                let technical =
+                    format!("ERROR: [generic] Unable to download webpage: HTTP Error {status}");
+                let error = media::inspection_failure(&technical, &[]);
+                let (text, _) = analysis_failure_texts(&error, &handed_over);
+                assert!(text.starts_with(&format!("{code} ")), "{text}");
+                let advice = text.find(label).expect("the site is named");
+                assert!(advice < text.find(&technical).unwrap(), "{text}");
+                assert!(!text.contains("newest components"), "{text}");
+                for request in [&with_cookies, &typed] {
+                    let (text, _) = analysis_failure_texts(&error, request);
+                    assert!(text.contains(&technical), "{text}");
+                    assert!(!text.contains("session cookies"), "{text}");
+                }
+            }
+            let missing = media::inspection_failure("ERROR: HTTP Error 404: Not Found", &[]);
+            let (text, _) = analysis_failure_texts(&missing, &handed_over);
+            assert!(!text.contains("session cookies"), "{text}");
+        });
+    }
+
+    #[test]
+    fn the_site_an_advice_names_reaches_the_user_and_stays_out_of_a_log_without_hosts() {
+        let (app, root) = isolated_app();
+        for (page, site) in [
+            ("https://www.site.example:8443/embed/7", "www.site.example"),
+            ("http://[2001:db8::7]:8080/embed/7", "2001:db8::7"),
+        ] {
+            let request = InspectRequest {
+                url: page.into(),
+                page_url: Some(page.into()),
+                ..InspectRequest::default()
+            };
+            let technical =
+                "ERROR: [generic] Unable to download webpage: HTTP Error 403: Forbidden";
+            let error = media::inspection_failure(technical, &[]);
+            let (text, logged) = analysis_failure_texts(&error, &request);
+            app.message_logged_as(&text, &logged, true);
+
+            let told = app.snapshot().messages.pop().unwrap().text;
+            assert!(told.contains(site), "{told}");
+            let event = crate::logging::recorded_events().pop().unwrap();
+            assert_eq!(event.event, "app.message");
+            let kept = event.without_site().detail.unwrap();
+            assert!(kept.contains(technical), "{kept}");
+            assert!(!kept.contains(site), "{kept}");
+        }
+        app.shutdown();
+        cleanup(root);
     }
 
     /// Regression: the crawler reserved governor capacity but never set the request URL,

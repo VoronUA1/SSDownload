@@ -14751,6 +14751,9 @@ macro_rules! __ui_template_ar {
     ("The setup helper could not be started: {error}") => {
         "تعذّر بدء أداة مساعدة الإعداد: {error}"
     };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "قد يحتاج الموقع إلى جلستك في المتصفح. اسمح بملفات تعريف ارتباط الجلسة لـ {0} من قائمة السياق الخاصة بالإضافة، ثم ابدأ التنزيل من الصفحة مرة أخرى."
+    };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "يحتوي المصدر أيضًا على ترجمة يدوية بلغة {0}، لذلك لا يمكن تنزيل الترجمة التلقائية مع ترجمة يدوية أخرى. اختر الترجمة اليدوية للغة {0}."
     };
@@ -15718,6 +15721,9 @@ macro_rules! __ui_template_es {
     };
     ("The setup helper could not be started: {error}") => {
         "No se ha podido iniciar el asistente de instalación: {error}"
+    };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "Es posible que el sitio necesite su sesión del navegador. Permita las cookies de sesión para {0} en el menú contextual de la extensión y vuelva a iniciar la descarga desde la página."
     };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "El origen también tiene subtítulos manuales en {0}, por lo que los automáticos no se pueden descargar junto con otro subtítulo manual. Elija los subtítulos manuales para {0}."
@@ -16687,6 +16693,9 @@ macro_rules! __ui_template_pt {
     ("The setup helper could not be started: {error}") => {
         "Não foi possível iniciar o auxiliar de configuração: {error}"
     };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "O site pode precisar da sua sessão do navegador. Permita os cookies de sessão para {0} no menu de contexto da extensão e inicie o download novamente pela página."
+    };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "A origem também tem legendas manuais em {0}, portanto as automáticas não podem ser baixadas junto com outra legenda manual. Escolha as legendas manuais para {0}."
     };
@@ -17654,6 +17663,9 @@ macro_rules! __ui_template_fr {
     };
     ("The setup helper could not be started: {error}") => {
         "L'assistant d'installation n'a pas pu être démarré : {error}"
+    };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "Le site a peut-être besoin de votre session de navigateur. Autorisez les cookies de session pour {0} dans le menu contextuel de l'extension, puis relancez le téléchargement depuis la page."
     };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "La source a aussi des sous-titres manuels en {0} ; les sous-titres automatiques ne peuvent donc pas être téléchargés avec un autre sous-titre manuel. Choisissez les sous-titres manuels pour {0}."
@@ -18623,6 +18635,9 @@ macro_rules! __ui_template_de {
     ("The setup helper could not be started: {error}") => {
         "Der Einrichtungshelfer konnte nicht gestartet werden: {error}"
     };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "Die Website benötigt möglicherweise Ihre Browsersitzung. Erlauben Sie im Kontextmenü der Erweiterung Sitzungscookies für {0} und starten Sie den Download erneut von der Seite aus."
+    };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "Die Quelle hat auch manuelle Untertitel in {0}, daher lassen sich die automatischen nicht zusammen mit einem anderen manuellen Untertitel herunterladen. Wählen Sie für {0} die manuellen Untertitel."
     };
@@ -19590,6 +19605,9 @@ macro_rules! __ui_template_id {
     };
     ("The setup helper could not be started: {error}") => {
         "Pembantu penyiapan tidak dapat dimulai: {error}"
+    };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "Situs mungkin memerlukan sesi browser Anda. Izinkan cookie sesi untuk {0} di menu konteks ekstensi, lalu mulai lagi unduhan dari halaman tersebut."
     };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "Sumber juga memiliki subtitle manual dalam {0}, jadi subtitle otomatis tidak dapat diunduh bersama subtitle manual lain. Pilih subtitle manual untuk {0}."
@@ -20559,6 +20577,9 @@ macro_rules! __ui_template_ro {
     ("The setup helper could not be started: {error}") => {
         "Asistentul de configurare nu a putut fi pornit: {error}"
     };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "Este posibil ca site-ul să aibă nevoie de sesiunea dvs. din browser. Permiteți cookie-urile de sesiune pentru {0} din meniul contextual al extensiei și porniți din nou descărcarea din pagină."
+    };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "Sursa are și subtitrări manuale în {0}, așa că cele automate nu pot fi descărcate împreună cu altă subtitrare manuală. Alegeți subtitrările manuale pentru {0}."
     };
@@ -21527,6 +21548,9 @@ macro_rules! __ui_template_zh {
     ("The setup helper could not be started: {error}") => {
         "无法启动安装助手：{error}"
     };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "该网站可能需要您的浏览器会话。请在扩展的右键菜单中允许 {0} 使用会话 Cookie，然后从页面重新开始下载。"
+    };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "源中也有 {0} 的手动字幕，因此其自动字幕不能与其他手动字幕一起下载。请为 {0} 选择手动字幕。"
     };
@@ -22494,6 +22518,9 @@ macro_rules! __ui_template_pl {
     };
     ("The setup helper could not be started: {error}") => {
         "Nie udało się uruchomić programu pomocniczego instalatora: {error}"
+    };
+    ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
+        "Witryna może wymagać sesji z przeglądarki. W menu kontekstowym rozszerzenia zezwól na pliki cookie sesji dla {0} i ponownie rozpocznij pobieranie ze strony."
     };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "Źródło ma też ręczne napisy w języku {0}, więc automatycznych w tym języku nie można pobrać razem z innymi ręcznymi napisami. Wybierz ręczne napisy w języku {0}."

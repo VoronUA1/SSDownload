@@ -1539,7 +1539,8 @@ unsafe fn sync_controls(card: &mut CardUi, painted: Painted, colours: Colours) {
                         rect.top,
                         width,
                         height,
-                        SWP_NOACTIVATE,
+                        // Without its pixels: an earlier button of the list can stand on them.
+                        SWP_NOACTIVATE | SWP_NOCOPYBITS,
                     );
                 }
                 if restyle || shown.control.look != control.look {
@@ -2613,6 +2614,57 @@ mod tests {
                     [windows[2], windows[0], windows[1]],
                     "the windows are kept"
                 );
+            });
+        });
+    }
+
+    #[test]
+    fn a_button_of_a_card_that_takes_the_place_of_another_shows_its_own_picture() {
+        in_each_theme(|_| {
+            with_card(jobs, |card| unsafe {
+                let sync = |rows: [(&str, Glyph); 2]| {
+                    let controls = (0..)
+                        .zip(rows)
+                        .map(|(row, (name, glyph))| Control {
+                            rect: RECT {
+                                left: 200,
+                                top: 40 + 24 * row,
+                                right: 230,
+                                bottom: 64 + 24 * row,
+                            },
+                            action: CardAction::Toggle(name.to_owned()),
+                            name: name.to_owned(),
+                            look: Look::Glyph(glyph, false),
+                        })
+                        .collect();
+                    let painted = Painted {
+                        title: "title".to_owned(),
+                        controls,
+                    };
+                    sync_controls(&mut *card.card(), painted, colours(false, false));
+                };
+                let pictures = || {
+                    let buttons = card.buttons().into_iter();
+                    buttons
+                        .map(|(button, _, _)| {
+                            UpdateWindow(button);
+                            let dc = GetDC(button);
+                            let pixels: Vec<u32> = (0..24 * 30)
+                                .map(|at| GetPixel(dc, at % 30, at / 30))
+                                .collect();
+                            ReleaseDC(button, dc);
+                            pixels
+                        })
+                        .collect::<Vec<_>>()
+                };
+                let (paused, running) = (("a", Glyph::Play), ("b", Glyph::Pause));
+                sync([paused, running]);
+                let before = pictures();
+                assert_ne!(before[0], before[1], "the buttons can be told apart");
+                sync([running, paused]);
+                let after = pictures();
+                assert!(after[0] == before[1], "the button that moved up");
+                assert!(after[1] == before[0], "the button that moved down");
             });
         });
     }
