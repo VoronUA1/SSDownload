@@ -14142,7 +14142,7 @@ static UK: &[(&str, &str)] = &[
     ("A file with this name already exists.", "Файл із таким ім’ям уже існує."),
     ("A folder rule must contain only a complete host name.", "Правило для папок має містити лише повне ім’я хоста."),
     ("A format id and a separate quality/audio selection cannot be used together", "Ідентифікатор формату не можна поєднувати з окремим вибором якості/аудіо"),
-    ("A fragment was skipped; the stream will be downloaded from the start", "Сегмент пропущено; потік буде завантажено з початку"),
+    ("A fragment was skipped; the stream will be downloaded from the start", "Фрагмент пропущено; потік буде завантажено з початку"),
     ("A list can hold at most 256 entries.", "Список може містити не більше ніж 256 записів."),
     ("A live HLS/DASH timeline can change over time, so the existing segments cannot be combined with the refreshed source; work files were kept. An explicit restart is required", "Часова шкала трансляції HLS/DASH може змінюватися з часом, тому наявні сегменти не можна поєднати з оновленим джерелом; робочі файли збережено. Необхідний явний перезапуск"),
     ("A local speed limit is in effect", "Діє локальне обмеження швидкості"),
@@ -14245,7 +14245,7 @@ static UK: &[(&str, &str)] = &[
     ("Close the browser completely and reopen it, or add the extension from the Chrome Web Store. Edge installs Chrome Web Store extensions too.", "Повністю закрийте браузер і відкрийте його знову або додайте розширення з Chrome Web Store. Edge також встановлює розширення з Chrome Web Store."),
     ("Closing does not stop the download; use Cancel to abort it.", "Закриття вікна не зупиняє завантаження; щоб перервати його, натисніть «Скасувати»."),
     ("Color mode:", "Колірний режим:"),
-    ("Completed", "Завершені"),
+    ("Completed", "Завершено"),
     ("Completed (recovered)", "Завершено (відновлено)"),
     ("Completing", "Завершення"),
     ("Completion action:", "Дія після завершення:"),
@@ -14443,7 +14443,7 @@ static UK: &[(&str, &str)] = &[
     ("Invalid request ID", "Недійсний ідентифікатор запиту"),
     ("Invalid request id", "Недійсний ідентифікатор запиту"),
     ("Invalid settings schema", "Недійсна схема налаштувань"),
-    ("Invalid site crawler limits.", "Недійсні обмеження сканера сайтів."),
+    ("Invalid site crawler limits.", "Недійсні обмеження оглядача сайтів."),
     ("Invalid site-crawl id.", "Недійсний ідентифікатор сканування сайту."),
     ("Invalid synchronization ID or interval.", "Недійсний ідентифікатор або інтервал синхронізації."),
     ("Invalid synchronization content digest.", "Недійсний хеш вмісту синхронізації."),
@@ -14783,7 +14783,7 @@ static UK: &[(&str, &str)] = &[
     ("Show details", "Показати подробиці"),
     ("Show in folder", "Показати в папці"),
     ("Show job log...", "Показати журнал завдання..."),
-    ("Show site download entries in the browser", "Показувати пункти завантаження в браузері"),
+    ("Show site download entries in the browser", "Показувати пункти завантаження сайтів у браузері"),
     ("Show the &tour", "Показати короткий &огляд"),
     ("Shut down the computer", "Вимкнути комп’ютер"),
     ("Shut down when done", "Вимкнути комп’ютер після завершення"),
@@ -15337,7 +15337,7 @@ static UK: &[(&str, &str)] = &[
     ("The single-instance lock could not be created", "Не вдалося створити блокування єдиного екземпляра"),
     ("The site browser cannot request a disabled usage purpose.", "Оглядач сайтів не може запитувати вимкнений режим використання."),
     ("The site browser does not open addresses carrying credentials.", "Оглядач сайтів не відкриває адреси, що містять облікові дані."),
-    ("The site crawler must select at least one explicit file, video or audio type.", "Для сканера сайтів потрібно вибрати принаймні один конкретний тип: файл, відео або аудіо."),
+    ("The site crawler must select at least one explicit file, video or audio type.", "Для оглядача сайтів потрібно вибрати принаймні один конкретний тип: файл, відео або аудіо."),
     ("The site does not offer the stream's beginning; recording it from now on", "Сайт не надає початку трансляції; запис ведеться від цього моменту"),
     ("The site host name is missing", "Відсутнє ім’я хоста сайту"),
     ("The site login user name cannot be empty or contain ':'.", "Ім’я користувача для входу на сайт не може бути порожнім чи містити «:»."),
@@ -24514,7 +24514,7 @@ macro_rules! __ui_template_uk {
         "Завантаження ({total})"
     };
     ("Dry run: the installation was not started. The verified Setup file was moved to this folder:\n{0}") => {
-        "Пробний запуск: встановлення не розпочато. Перевірений файл Setup переміщено до цієї папки:\n{0}"
+        "Пробний запуск: встановлення не розпочато. Перевірений файл інсталятора переміщено до цієї папки:\n{0}"
     };
     ("Error: {message}\r\n") => {
         "Помилка: {message}\r\n"
