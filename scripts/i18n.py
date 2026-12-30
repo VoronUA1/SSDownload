@@ -39,6 +39,7 @@ LANGUAGES = [
     ("ro", "Romanian"),
     ("zh", "Chinese"),
     ("pl", "Polish"),
+    ("uk", "Ukrainian"),
 ]
 
 ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "'": "'", "0": "\0"}
@@ -470,11 +471,11 @@ def menu_letter_clashes(catalogs):
 
 
 # The letters outside ASCII that have a key of their own on the usual keyboard of a language. Alt
-# with any other one, which needs AltGr or a dead key there, chooses nothing. Polish has none, and
-# the Romanian ones have no key on two of the three keyboards.
+# with any other one, which needs AltGr or a dead key there, chooses nothing. Polish has none,
+# the Romanian ones have no key on two of the three keyboards, and the Ukrainian ґ needs AltGr.
 OWN_KEYS = {
     "tr": "çğıi\u0307öşü", "ar": "".join(map(chr, range(0x621, 0x64B))), "es": "çñ", "pt": "ç",
-    "fr": "àçèéù", "de": "äöüß",
+    "fr": "àçèéù", "de": "äöüß", "uk": "йцукенгшщзхїфівапролджєячсмитьбю",
 }
 
 
