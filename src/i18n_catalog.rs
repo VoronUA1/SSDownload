@@ -14153,7 +14153,7 @@ static UK: &[(&str, &str)] = &[
     ("A queue that contains jobs cannot be removed from Settings; use the Delete Queue action.", "Чергу, що містить завдання, не можна видалити в налаштуваннях; скористайтеся дією «Видалити чергу»."),
     ("A raw file request cannot be turned into a multi-stream media job", "Запит на необроблений файл не можна перетворити на медіазавдання з кількома потоками"),
     ("A separate audio track can only be merged with a video format that has no audio", "Окрему аудіодоріжку можна об’єднати лише з форматом відео без аудіо"),
-    ("A sign-in or web page came instead of the file; download it in the browser, or allow session cookies for this site in the extension and add the link again from the browser.", "Замість файлу надійшла сторінка входу або вебсторінка; завантажте файл у браузері або дозвольте в розширенні використання сесійних файлів cookie для цього сайту й додайте посилання з браузера ще раз."),
+    ("A sign-in or web page came instead of the file; download it in the browser, or allow session cookies for this site in the extension and add the link again from the browser.", "Замість файлу надійшла сторінка входу або вебсторінка; завантажте файл у браузері або дозвольте в розширенні використання сеансових файлів cookie для цього сайту й додайте посилання з браузера ще раз."),
     ("A single job exceeds the allowed message size", "Одне завдання перевищує дозволений розмір повідомлення"),
     ("A source refresh cannot change the selected video/audio/subtitle identity", "Оновлення джерела не може змінити вибрані відео, аудіо або субтитри"),
     ("A source-refresh check for this job is already running.", "Перевірка оновлення джерела для цього завдання вже виконується."),
@@ -14180,7 +14180,7 @@ static UK: &[(&str, &str)] = &[
     ("All", "Усі"),
     ("All download workers closed unexpectedly", "Усі обробники завантаження неочікувано завершили роботу"),
     ("Also send over unencrypted HTTP", "Також надсилати через незашифрований HTTP"),
-    ("An Authorization or Cookie header cannot be safely limited to the main source, sub-playlist and segment servers with a single media header block. Use source-scoped session cookies or a signed link.", "Заголовок Authorization або Cookie не можна безпечно обмежити серверами основного джерела, вкладеного списку відтворення та сегментів за допомогою одного блоку заголовків медіа. Використайте сесійні файли cookie, обмежені джерелом, або підписане посилання."),
+    ("An Authorization or Cookie header cannot be safely limited to the main source, sub-playlist and segment servers with a single media header block. Use source-scoped session cookies or a signed link.", "Заголовок Authorization або Cookie не можна безпечно обмежити серверами основного джерела, вкладеного списку відтворення та сегментів за допомогою одного блоку заголовків медіа. Використайте сеансові файли cookie, обмежені джерелом, або підписане посилання."),
     ("An FTP transfer needs a control and a data socket at the same time; the per-server connection limit must be at least 2", "Для передачі FTP одночасно потрібні сокет керування та сокет даних; обмеження кількості з’єднань на сервер має бути не менше 2"),
     ("An event batch must contain 1–50 events", "Пакет подій має містити 1–50 подій"),
     ("An explicit restart is required for a cancelled transfer", "Для скасованої передачі необхідний явний перезапуск"),
@@ -15321,11 +15321,11 @@ static UK: &[(&str, &str)] = &[
     ("The server's certificate was issued by an authority this computer does not trust", "Сертифікат сервера видано центром, якому цей комп’ютер не довіряє"),
     ("The server's certificate was not issued for this address", "Сертифікат сервера видано не для цієї адреси"),
     ("The server's retry delay exceeds the supported range", "Затримка повторної спроби, задана сервером, перевищує підтримуваний діапазон"),
-    ("The session cookie could not be converted to a safe Netscape file", "Не вдалося перетворити сесійний файл cookie на безпечний файл Netscape"),
-    ("The session cookie's host scope is invalid", "Недійсна область дії сесійного файлу cookie за хостом"),
-    ("The session cookie's path scope is invalid", "Недійсна область дії сесійного файлу cookie за шляхом"),
-    ("The session cookie's store scope is invalid", "Недійсна область дії сесійного файлу cookie за сховищем"),
-    ("The session cookies exceed the limit", "Сесійні файли cookie перевищують обмеження"),
+    ("The session cookie could not be converted to a safe Netscape file", "Не вдалося перетворити сеансовий файл cookie на безпечний файл Netscape"),
+    ("The session cookie's host scope is invalid", "Недійсна область дії сеансового файлу cookie за хостом"),
+    ("The session cookie's path scope is invalid", "Недійсна область дії сеансового файлу cookie за шляхом"),
+    ("The session cookie's store scope is invalid", "Недійсна область дії сеансового файлу cookie за сховищем"),
+    ("The session cookies exceed the limit", "Сеансові файли cookie перевищують обмеження"),
     ("The session headers are too large", "Заголовки сеансу завеликі"),
     ("The settings JSON file could not be read", "Не вдалося прочитати файл JSON із налаштуваннями"),
     ("The settings could not be encoded", "Не вдалося закодувати налаштування"),
@@ -15350,7 +15350,7 @@ static UK: &[(&str, &str)] = &[
     ("The source URL needs to be refreshed", "Потрібно оновити адресу джерела"),
     ("The source address has no host name", "Адреса джерела не містить імені хоста"),
     ("The source address must be refreshed; start a refresh from the row menu.", "Потрібно оновити адресу джерела; почніть оновлення з меню рядка."),
-    ("The source answered with a sign-in or web page instead of the file. Download it in the browser, or choose Allow session cookies for this site in the extension's context menu and add the link again from the browser (Download link with SSDownload).", "Джерело відповіло сторінкою входу або вебсторінкою замість файлу. Завантажте файл у браузері або виберіть «Дозволити використання сесійних файлів cookie на цьому сайті» в контекстному меню розширення й додайте посилання з браузера ще раз («Завантажити посилання за допомогою SSDownload»)."),
+    ("The source answered with a sign-in or web page instead of the file. Download it in the browser, or choose Allow session cookies for this site in the extension's context menu and add the link again from the browser (Download link with SSDownload).", "Джерело відповіло сторінкою входу або вебсторінкою замість файлу. Завантажте файл у браузері або виберіть «Дозволити використання сеансових файлів cookie на цьому сайті» в контекстному меню розширення й додайте посилання з браузера ще раз («Завантажити посилання за допомогою SSDownload»)."),
     ("The source has changed", "Джерело змінилося"),
     ("The source has no stream combination that can be remuxed into MP4 without loss; choose MKV", "У джерелі немає поєднання потоків, яке можна перепакувати в MP4 без втрат; виберіть MKV"),
     ("The source has no video/audio combination that can be remuxed into MP4 without loss; choose MKV. No silent re-encoding was done", "У джерелі немає поєднання відео й аудіо, яке можна перепакувати в MP4 без втрат; виберіть MKV. Приховане перекодування не виконувалося"),
@@ -25054,7 +25054,7 @@ macro_rules! __ui_template_uk {
         "Не вдалося запустити допоміжну програму встановлення: {error}"
     };
     ("The site may need your browser session. In the extension's context menu, allow session cookies for {0}, then start the download from the page again.") => {
-        "Сайту може бути потрібен ваш сеанс браузера. У контекстному меню розширення дозвольте сесійні файли cookie для {0}, а потім знову почніть завантаження зі сторінки."
+        "Сайту може бути потрібен ваш сеанс браузера. У контекстному меню розширення дозвольте сеансові файли cookie для {0}, а потім знову почніть завантаження зі сторінки."
     };
     ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
         "Для мови «{0}» джерело має також ручні субтитри, тому автоматичні не можна завантажити разом з іншими ручними субтитрами. Виберіть для мови «{0}» ручні субтитри."
