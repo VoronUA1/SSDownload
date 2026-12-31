@@ -2189,9 +2189,20 @@ async function handleContentMessage(message, sender) {
     const startedOver = otherDocument || replaced ? undefined : ended.length ? previous.updatedAt : previous?.startedOver;
     if (otherDocument || replaced) {
       const values = mediaByTab.get(tabId);
-      if (values) for (const [key,item] of values) if (item.frameId === frameId && (otherDocument
+      const own = [...(values || [])].filter(([,item]) => item.frameId === frameId);
+      const dropped = new Set(own.filter(([,item]) => otherDocument
         ? item.source!=="network" || (item.documentId ? item.documentId!==documentId : item.lastSeen<since)
-        : item.lastSeen<since || (item.source!=="network" && movedAt===undefined))) {
+        : item.lastSeen<since || (item.source!=="network" && movedAt===undefined)));
+      // A playlist takes along the qualities and other parts it lists, unless one that stays lists them as well.
+      if (!otherDocument) {
+        const address = ([,item]) => withoutHash(item.url);
+        const parts = entries => new Set(entries.flatMap(([,item]) => [...relationRoles(tabId,item).keys()]));
+        const stays = own.filter(entry => !dropped.has(entry)), valid = new Set(stays.map(address));
+        const gone = parts([...dropped].filter(entry => !valid.has(address(entry))));
+        const shared = parts(stays.filter(entry => !gone.has(address(entry))));
+        for (const entry of stays) if (gone.has(address(entry)) && !shared.has(address(entry))) dropped.add(entry);
+      }
+      for (const [key,item] of dropped) {
         values.delete(key); manifestLinks.delete(manifestKey(tabId,item)); manifestTasks.delete(manifestKey(tabId,item));
       }
     }

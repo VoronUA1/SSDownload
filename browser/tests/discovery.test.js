@@ -278,6 +278,38 @@ for (const spot of ["file nobody saw", "mse", "hls", "dash", "HLS without a file
   }
 });
 
+// The film's player switches to the quality `high` after the last report that shows it, as `requested` tells; then an
+// advertisement plays a file in the film's own element, and the film goes on without a request.
+async function afterMidRoll(requested) {
+  const h = await openBrowser(), spot = SPOTS.file;
+  const lists = async (name, ...parts) => {
+    await h.network({ url: listOf(name), mime: HLS });
+    await h.send({ channel: "ssdownload-content", event: "manifest", pageUrl: PAGE, manifest: { url: listOf(name), relations: parts.map(part => ({ url: listOf(part), role: "variant" })) } });
+  };
+  const shows = async fields => { await h.advance(500); await h.scan({ players: [player({ element: "film", played: true, ...fields })] }); await h.advance(500); };
+  await lists("film", "low", "high");
+  await shows({ id: "1" });
+  await requested(lists);
+  await h.network({ url: spot.url, mime: spot.mime, type: "media" });
+  await shows({ id: "2", urls: [spot.url], adSignals: ["ad-container", "skip-control"] });
+  await shows({ id: "3", urls: ["blob:https://site.example/film-goes-on"] });
+  await h.advance(1000);
+  const { error } = await h.tile("3");
+  return { handed: error ?? h.handoffs().at(-1).url, known: h.storage.session.discovery.media.flatMap(([, items]) => items.map(([, item]) => item.url)) };
+}
+
+test("a playlist that is dropped takes its qualities along", async () => {
+  assert.equal((await afterMidRoll(lists => lists("high"))).handed, PAGE);
+});
+
+test("a playlist that stays keeps the qualities a dropped one lists as well", async () => {
+  for (const [name, requested] of [["another", async lists => { await lists("another", "high"); await lists("high"); }], ["film", async lists => { await lists("high"); await lists("film", "low", "high"); }]]) {
+    const { handed, known } = await afterMidRoll(requested);
+    assert.equal(handed, listOf(name));
+    assert.ok(known.includes(listOf("high")), name);
+  }
+});
+
 test("the playlist of a film never survives a move to the next one during the advertisement", async () => {
   for (const element of ["own", "film"]) for (const again of [false, true]) {
     const label = JSON.stringify([element, again]);
