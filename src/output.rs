@@ -375,5 +375,10 @@ mod tests {
         require_space(&desired, 7).unwrap();
         let published = publish(&source, &desired).unwrap();
         assert_eq!(std::fs::read(&published).unwrap(), b"payload");
+
+        std::fs::write(&source, b"typed").unwrap();
+        let typed = deep.to_string_lossy().replace('\\', "/") + "/typed.bin";
+        publish(&source, Path::new(&typed)).unwrap();
+        assert_eq!(std::fs::read(deep.join("typed.bin")).unwrap(), b"typed");
     }
 }
