@@ -443,9 +443,12 @@ Function StopOnError
   ${EndIf}
 FunctionEnd
 
-; Setup also ends here when a file cannot be unpacked, as on a full disk.
+; Setup also ends here when a file cannot be unpacked, as on a full disk. It has no waits yet when
+; it refused the folder, which is not its own then.
 Function .onInstFailed
-  Call RestoreOldVersion
+  ${If} $WaitsLeft != ""
+    Call RestoreOldVersion
+  ${EndIf}
 FunctionEnd
 
 !insertmacro FILE_WAIT "" ERR_FILE_IN_USE

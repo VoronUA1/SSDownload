@@ -12,7 +12,7 @@ Supported version: the latest [release](https://github.com/isolmaz/SSDownload/re
 
 **Browser bridge.**
 
-- The native messaging host accepts only the fixed extension ID `hgndggnlfpnflkmnbddmcnfniamckham`, length-limited JSON (1 MiB) and an allowlist of actions: ask what the app offers, add a download, analyze media, read the state of an analysis and open the picker, list a page's links, renew a source address, relay a browser transfer, show the window, add lines to the app's log, and ask for the state of up to 100 jobs in one question.
+- The native messaging host accepts only the fixed extension IDs `hgndggnlfpnflkmnbddmcnfniamckham` (Chrome, Edge) and `ssdownload@ssdownload.local` (Firefox), length-limited JSON (1 MiB) and an allowlist of actions: ask what the app offers, add a download, analyze media, read the state of an analysis and open the picker, list a page's links, renew a source address, relay a browser transfer, show the window, add lines to the app's log, and ask for the state of up to 100 jobs in one question.
 - The answer to what the app offers holds the usage modes, the settings for site entries and for taking over downloads (with its file types and sites), the interface language, the number of completed downloads and, for each job that waits for a new source address, its ID, its name and the address of its page without credentials, query string and fragment.
 - A page's links only fill a window of the app, which checks them again. Nothing is downloaded before you choose links there. Log lines are limited in number, length and content, and are added only to the log.
 - The question for the state of jobs names each job by the request ID the extension chose for its own add, or by the job ID of a job added without one. The answer holds, per ID, only whether the app knows it, the state of its job, whether file bytes have arrived and its error code, never an address, name or path. Asking never starts a closed app.
@@ -46,7 +46,7 @@ Supported version: the latest [release](https://github.com/isolmaz/SSDownload/re
 
 ## Updates
 
-- At most once a day the app reads `https://github.com/isolmaz/SSDownload/releases/latest/download/version.json` and its `version.json.sig`. A check without a valid answer does not count and is repeated later, and the user can check at any time.
+- At most once a day the app reads `https://github.com/isolmaz/SSDownload/releases/latest/download/version.json` and its `version.json.sig`. A check that gets no answer, or one it cannot read, does not count and is repeated later; a feed with a wrong signature is refused and closes the check for that day. The user can check at any time.
 - The signature is Ed25519 over the exact bytes of `version.json`, verified against the two public keys embedded in the app (`FEED_PUBLIC_KEYS` in [`src/update.rs`](src/update.rs)): the one that signs the releases and a backup for its loss. No private key ever enters this repository.
 - The downloaded Setup must match the SHA-256 in the signed feed. It is verified after the download, again when you restart or exit the app to install it, and once more by the install helper, which keeps the file locked while it runs. A file that no longer matches is never run. Only newer `major.minor.patch` versions are offered, and nothing installs without your consent.
 - The update flow never deletes files: superseded or rejected downloads move to `<profile>\update-quarantine\`.

@@ -694,12 +694,21 @@ fn a_playlist_keeps_mp4_for_a_quality_that_only_limits_its_height() {
 fn mkv_that_took_the_place_of_mp4_is_not_the_container_of_the_next_video() {
     in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
         load_mixed_codecs(dialog);
+        let DialogKind::Media(f) = &mut (*dialog.raw).kind else {
+            unreachable!()
+        };
+        f.host = "video.example".into();
+        set_check(f.remember, true);
         let (f, vp9) = picker(dialog, "313");
         let remembered = || {
             let request = asked_for(dialog, f);
             assert_eq!(request.container.as_deref(), Some("mkv"));
             keep_media_choice(dialog.hwnd, dialog.app(), f, &request);
-            dialog.app().snapshot().settings.last_video_container
+            let settings = dialog.app().snapshot().settings;
+            let site = &settings.site_media_defaults[0];
+            assert_eq!(site.host, "video.example");
+            assert_eq!(site.container, settings.last_video_container);
+            settings.last_video_container
         };
         pick(dialog, M_FORMAT, vp9);
         assert_eq!(remembered(), "mp4", "modern {in_modern}");

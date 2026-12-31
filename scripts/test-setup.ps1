@@ -91,6 +91,12 @@ function Test-SetupWhileRead([string]$Name) {
     Assert-True ((Get-InstalledState) -eq $current) 'the new version is complete'
 }
 
+$foreign = Join-Path $env:RUNNER_TEMP 'other-program'
+New-Item -ItemType Directory -Path (Join-Path $foreign 'browser') -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $foreign 'other.txt') -Value 'kept'
+Assert-True ((Invoke-Program $Setup[0].FullName "/S /D=$foreign") -eq 2) 'Setup refuses the folder of another program'
+Assert-True (((Get-ChildItem -LiteralPath $foreign).Name -join ' ') -eq 'browser other.txt') 'and leaves it as it was'
+
 Assert-True ((Invoke-Program $Setup[0].FullName '/S') -eq 0) 'Setup installs silently'
 foreach ($name in 'ssdownload.exe', 'ssdownload-cli.exe', 'Uninstall.exe', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt', 'browser\chromium\manifest.json', 'browser\firefox\manifest.json') {
     Assert-True (Test-Path -LiteralPath (Join-Path $InstallDir $name) -PathType Leaf) "$name is installed"
