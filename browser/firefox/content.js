@@ -143,6 +143,8 @@ const PLAYER_CONTAINER_SELECTOR = '[id*="player" i],[class*="player" i],[id*="vi
 // The names ad scripts give their boxes, as whole words: "download-container" and "lead-wrapper"
 // end in the same letters.
 const AD_BOX_NAME = /(?:^|[\s_-])(?:ad-container|ad-slot|ad-wrapper|ima-slot|video-ads|vjs-ad)(?:$|[\s_-])|(?:^|\s)videoAdUi/i;
+// VPAID, the interface of video advertisements, in the name of the box an advertisement runs in.
+const AD_INTERFACE_NAME = /(?:^|[\s_-])vpaid/i;
 const AD_ADDRESS = /(?:^|[/?&._-])(?:doubleclick|adserver|advertisement|dclk_video_ads|web_video_ads|2mdn|googlesyndication|imasdk)(?:[/?&._=-]|$)/i;
 function isAdBox(node) {
   return AD_BOX_NAME.test(`${node.id || ""} ${typeof node.className === "string" ? node.className : ""}`);
@@ -159,9 +161,12 @@ function inAdFrame() {
 function suspectedAd(player) {
   return player.adSignals.length >= 2 || player.adSignals.includes("ad-title") || player.adSignals.includes("ad-frame");
 }
-function inAdBox(node) {
-  for (let box = node; box; box = box.parentElement) if (isAdBox(box)) return true;
-  return false;
+// The boxes around a node, out through the frames whose page this document can read: an ad script writes its player
+// into frames of its own inside the page's ad slot.
+function boxesAround(node) {
+  const boxes = [];
+  for (let box = node; box; box = box.parentElement || box.ownerDocument?.defaultView?.frameElement) boxes.push(box);
+  return boxes;
 }
 // Large enough for the smallest player, an audio bar; helper frames measure a pixel or nothing.
 function roomForPlayer(width, height) {
@@ -434,7 +439,9 @@ function players(found = queryMediaRoots("video, audio")) {
     const adSignals=[];
     if (/(?:^|[\s_-])(ad|advert|advertisement|reklam)(?:$|[\s_-])/i.test(description)) adSignals.push("player-identity");
     if (/^(?:ad|advert|advertisement|reklam)$/i.test(rawTitle)) adSignals.push("ad-title");
-    if (media.closest?.('[data-ad], [data-ad-slot], [aria-label="Advertisement"], [aria-label="Reklam"]') || inAdBox(media)) adSignals.push("ad-container");
+    const boxes=boxesAround(media);
+    if (boxes.some(box=>isAdBox(box) || box.matches?.('[data-ad], [data-ad-slot], [aria-label="Advertisement"], [aria-label="Reklam"]'))) adSignals.push("ad-container");
+    if (boxes.some(box=>AD_INTERFACE_NAME.test(box.id))) adSignals.push("ad-interface");
     if (AD_ADDRESS.test(current)) adSignals.push("request-host");
     if (promotionalLink) adSignals.push("promotional-link");
     if (media.autoplay && media.loop && (media.muted || media.defaultMuted)) adSignals.push("playback-pattern");

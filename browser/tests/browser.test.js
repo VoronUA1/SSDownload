@@ -2907,6 +2907,22 @@ test("a film the page hides while an advertisement plays in its place keeps its 
   assert.deepEqual(concealed(), [false, true, true], "beside a player that is no advertisement");
 });
 
+test("a player that an ad script writes into frames of its own in the page's ad slot gets no tile", async () => {
+  const box = (id, parentElement = null, fields = {}) => ({ id, className: "", parentElement, matches: selector => !!fields.slot && selector.includes("[data-ad-slot]"), ...fields });
+  // The player stands in a frame, and the frame in `around` of the document outside.
+  const framed = async (inner, around) => {
+    const player = playerAt({ left: 10, top: 20, width: 640, height: 360 }, box(inner, null, { ownerDocument: { defaultView: { frameElement: around } }, querySelectorAll: () => [] }));
+    const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } }, nodes: { "video, audio": [player] } });
+    await vm.runInContext("refreshUsageModes()", h.context);
+    return h.tiles().length;
+  };
+  const slot = box("sidebar", null, { slot: true });
+  assert.equal(await framed("vpaid-container", box("frame", slot)), 0);
+  assert.equal(await framed("player", box("vpaidjs-frame", slot)), 0);
+  assert.equal(await framed("player", box("frame", slot)), 1, "an ad slot alone is one sign");
+  assert.equal(await framed("vpaid-container", box("frame", box("main"))), 1, "the ad interface alone is one sign");
+});
+
 test("a player in a frame of an ad server gets no tile, one in any other frame does", async () => {
   const at = async (origin, ancestorOrigins, referrer = "") => {
     const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } }, location: { href: `${origin}/embed/1`, origin, hostname: new URL(origin).hostname, ancestorOrigins },

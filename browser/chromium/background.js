@@ -2128,7 +2128,7 @@ async function handleContentMessage(message, sender) {
     const documentId = String(sender.documentId || message.documentId || "").slice(0,100);
     // The app would fetch a subtitle from inside the user's network, where a public page cannot reach.
     const inNetwork=privateHost(new URL(frameUrl).hostname);
-    const allowedAdSignals=new Set(["player-identity","ad-title","ad-container","request-host","promotional-link","playback-pattern","skip-control","ad-frame"]);
+    const allowedAdSignals=new Set(["player-identity","ad-title","ad-container","request-host","promotional-link","playback-pattern","skip-control","ad-frame","ad-interface"]);
     const players = message.players.slice(0,100).map(p => {
       const id=String(p.id).slice(0,100);
       const tracks=(Array.isArray(p.tracks)?p.tracks:[]).slice(0,32).flatMap(track=>{
