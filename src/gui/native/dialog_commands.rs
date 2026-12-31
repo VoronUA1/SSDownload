@@ -655,9 +655,7 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                     return;
                 }
                 match dlg.app.dispatch(Action::SetSettings { settings }) {
-                    Ok(()) => {
-                        DestroyWindow(dlg.hwnd);
-                    }
+                    Ok(()) => leave_first_page(dlg),
                     Err(error) => set_dialog_error(
                         dlg.hwnd,
                         dlg.error,
@@ -675,6 +673,11 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
             }
             _ => {}
         },
+        DialogKind::WizardTools(_) => {
+            if id == ID_WIZARD_RETRY {
+                retry_install(dlg);
+            }
+        }
         DialogKind::Add(f) => match id {
             D_BROWSE => {
                 if let Some(folder) = browse_folder(dlg.hwnd, &text(f.dir)) {

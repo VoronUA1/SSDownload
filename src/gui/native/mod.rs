@@ -74,6 +74,7 @@ mod focus;
 mod links;
 mod reorder;
 mod theme;
+mod wizard_tools;
 use accessible::*;
 use adding::*;
 use alert::*;
@@ -89,6 +90,7 @@ use focus::*;
 use links::*;
 use reorder::*;
 use theme::*;
+use wizard_tools::*;
 
 const CLASS_MAIN: &str = crate::bridge::MAIN_WINDOW_CLASS;
 const CLASS_DIALOG: &str = "SSDownload.NativeDialog";
@@ -421,6 +423,7 @@ pub const ID_WIZARD_SIMPLE: i32 = 2405;
 pub const ID_WIZARD_ADVANCED: i32 = 2406;
 pub const ID_WIZARD_CLASSIC: i32 = 2407;
 pub const ID_WIZARD_MODERN: i32 = 2408;
+pub const ID_WIZARD_RETRY: i32 = 2409;
 pub const ID_SETTINGS_MODE_VIDEO: i32 = 2411;
 pub const ID_SETTINGS_MODE_FILE: i32 = 2412;
 pub const ID_SETTINGS_MODE_AUDIO: i32 = 2413;
@@ -8717,6 +8720,8 @@ struct JobLogFields {
 }
 enum DialogKind {
     Wizard(WizardFields),
+    /// What the wizard becomes after Start while media tools are missing.
+    WizardTools(WizardToolsFields),
     Add(AddFields),
     Settings(Box<SettingsFields>),
     Tools(ToolsFields),
@@ -11299,12 +11304,13 @@ unsafe fn refresh_dialog_fonts(dlg: &mut DialogUi) {
     }
 }
 
-/// Gives the title of a download window, and of a picker that prepares, its semibold face for the
-/// dialog's DPI.
+/// Gives the title of a download window, of a picker that prepares and of the wizard's second page
+/// its semibold face for the dialog's DPI.
 unsafe fn refresh_title_font(dlg: &mut DialogUi) {
     let (title, font) = match &mut dlg.kind {
         DialogKind::Progress(f) => (f.summary, &mut f.title_font),
         DialogKind::Media(f) => (f.prep_title, &mut f.title_font),
+        DialogKind::WizardTools(f) => (f.title, &mut f.title_font),
         _ => return,
     };
     let (points, weight, faces) = card_font_spec(true, modern());

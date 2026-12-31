@@ -496,9 +496,15 @@ pub(crate) fn ensure(
     control: &TransferControl,
     progress: &mut dyn FnMut(ToolProgress),
 ) -> Result<Vec<ToolInfo>> {
+    #[cfg(not(test))]
+    let (api, site) = ("https://api.github.com", "https://github.com");
+    #[cfg(test)]
+    let base = tests::source_of(paths);
+    #[cfg(test)]
+    let (api, site) = (base.as_str(), base.as_str());
     let github = Source {
-        api: "https://api.github.com",
-        site: "https://github.com",
+        api,
+        site,
         network,
         control,
     };
@@ -2869,7 +2875,7 @@ fn cleanup_versions(paths: &AppPaths) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::media::stubs::{outcome, Fault};
     use crate::test_http::{Config, Document, Scripted, Server};
@@ -3058,10 +3064,7 @@ mod tests {
 
     impl Drop for TestProfile {
         fn drop(&mut self) {
-            TOOLCHAIN_CACHE
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&self.0.tools_dir);
+            unlock_active(&self.0);
             let removed = fs::remove_dir_all(&self.0.base_dir);
             if !std::thread::panicking() {
                 removed.expect("the test profile could not be deleted");
@@ -3121,7 +3124,7 @@ mod tests {
     }
 
     /// An installed, active set.
-    fn install_active(paths: &AppPaths, install_id: &str, installed_at: i64) {
+    pub(crate) fn install_active(paths: &AppPaths, install_id: &str, installed_at: i64) {
         let root = paths.tools_dir.join("versions").join(install_id);
         let manifest = fake_set(install_id, installed_at, &root);
         write_manifest_file(&root.join("install-manifest.json"), &manifest).unwrap();
@@ -3617,10 +3620,53 @@ mod tests {
         hex::encode(Sha256::digest(bytes))
     }
 
+    /// The address that takes the place of GitHub for the application of a test, by tools folder.
+    static SOURCES: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+
+    /// Where an install of the profile `paths` looks for releases: the address a test gave it,
+    /// else one that nothing listens on, so that no test reaches the network.
+    pub(super) fn source_of(paths: &AppPaths) -> String {
+        SOURCES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .rfind(|(folder, _)| *folder == paths.tools_dir)
+            .map_or_else(|| "http://127.0.0.1:9".to_owned(), |(_, base)| base.clone())
+    }
+
+    /// Lets go of the files of the set `install_active` made, so that they can be deleted.
+    pub(crate) fn unlock_active(paths: &AppPaths) {
+        TOOLCHAIN_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&paths.tools_dir);
+    }
+
+    /// The address of a `Github` before it answers: requests wait until `open`.
+    pub(crate) struct SilentGithub(std::net::TcpListener);
+
+    impl SilentGithub {
+        pub(crate) fn new() -> Self {
+            Self(std::net::TcpListener::bind("127.0.0.1:0").unwrap())
+        }
+
+        fn base(&self) -> String {
+            format!("http://{}", self.0.local_addr().unwrap())
+        }
+
+        /// Sends the installs of the application of `paths` here.
+        pub(crate) fn serve(&self, paths: &AppPaths) {
+            SOURCES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((paths.tools_dir.clone(), self.base()));
+        }
+    }
+
     /// A loopback server in the place of GitHub. Its API lists one release of each project. None
     /// of the archives holds the program it should, so an install ends right after its downloads
     /// and no test starts a downloaded file.
-    struct Github {
+    pub(crate) struct Github {
         base: String,
         files: [(&'static str, &'static str, Vec<u8>); 3],
         server: Server,
@@ -3632,8 +3678,12 @@ mod tests {
         /// `change` answers a path of the server differently: it gets the address of the server
         /// and its documents.
         fn start(change: impl FnOnce(&str, &mut Vec<Document>)) -> Self {
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            let base = format!("http://{}", listener.local_addr().unwrap());
+            Self::open(SilentGithub::new(), change)
+        }
+
+        /// `start` at the address of `silent`, whose waiting requests it answers.
+        fn open(silent: SilentGithub, change: impl FnOnce(&str, &mut Vec<Document>)) -> Self {
+            let base = silent.base();
             let files = [
                 (YT_DLP, YT_DLP_ASSET, b"not a program".to_vec()),
                 (DENO, DENO_ASSET, zip_bytes("readme.txt")),
@@ -3673,7 +3723,7 @@ mod tests {
             change(&base, &mut documents);
             Self {
                 server: Server::start_on(
-                    listener,
+                    silent.0,
                     Config {
                         documents,
                         ..Config::default()
@@ -3684,6 +3734,27 @@ mod tests {
                 network: NetworkGovernor::new(4),
                 control: TransferControl::default(),
             }
+        }
+
+        /// Answers the waiting requests of `silent` and every later one.
+        pub(crate) fn answer(silent: SilentGithub) -> Self {
+            Self::open(silent, |_, _| {})
+        }
+
+        /// `answer` with a yt-dlp that was published just now as the only one.
+        pub(crate) fn answer_with_a_new_release(silent: SilentGithub) -> Self {
+            Self::open(silent, |_, documents| {
+                let list = documents.iter_mut().find(|d| d.path == YT_DLP_API).unwrap();
+                let releases = String::from_utf8(list.body.clone()).unwrap();
+                let now = chrono::Utc::now().to_rfc3339();
+                list.body = releases.replace("2020-01-01T00:00:00Z", &now).into();
+            })
+        }
+
+        /// How many installs have asked for the newest yt-dlp, which each does once.
+        pub(crate) fn installs(&self) -> usize {
+            let requests = self.server.requests();
+            requests.iter().filter(|r| r.path == YT_DLP_API).count()
         }
 
         fn document(path: &str, status: u16, body: &[u8]) -> Document {
@@ -3711,7 +3782,7 @@ mod tests {
         }
 
         /// How often the files of yt-dlp, Deno and FFmpeg were requested.
-        fn downloads(&self) -> [usize; 3] {
+        pub(crate) fn downloads(&self) -> [usize; 3] {
             let requests = self.server.requests();
             [YT_DLP_ASSET, DENO_ASSET, FFMPEG_9_1].map(|asset| {
                 requests
@@ -4081,10 +4152,7 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
         }
         app.shutdown();
-        TOOLCHAIN_CACHE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&paths.tools_dir);
+        unlock_active(&paths);
         drop(app);
         fs::remove_dir_all(root).ok();
     }

@@ -85,6 +85,11 @@ impl Upkeep {
         if round || damaged {
             self.components = Some(at_start || self.components == Some(true));
         }
+        // The setup wizard starts the install this look would start, and shows how it ends. A
+        // second one does not follow it at once, unless a use has found the set damaged since.
+        if self.components == Some(true) && !self.damaged && snapshot.tools_id.is_some() {
+            self.components = None;
+        }
         let components = if components_wait(snapshot, self.damaged) {
             None
         } else {
@@ -121,6 +126,35 @@ mod tests {
             "quit_requested": false,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn an_install_the_setup_wizard_started_takes_the_place_of_the_one_at_the_start() {
+        let missing = snapshot(false, false, false, "");
+        let started = AppSnapshot {
+            tools_id: Some("wizard".into()),
+            ..missing.clone()
+        };
+        let running = AppSnapshot {
+            installing_tools: true,
+            ..started.clone()
+        };
+        assert_eq!(
+            Upkeep::default().due(START, false, &missing).components,
+            Some(true)
+        );
+        for first in [&started, &running] {
+            let mut upkeep = Upkeep::default();
+            let mut look = |after, damaged, snapshot| upkeep.due(START + after, damaged, snapshot);
+            let start = look(0, false, first);
+            assert!(start.update_check);
+            assert_eq!(start.components, None);
+            assert_eq!(look(1, false, &started).components, None, "it has failed");
+            let later = look(ROUND_EVERY, false, &started);
+            assert_eq!(later.components, Some(false), "the hourly attempt stays");
+        }
+        let damaged = Upkeep::default().due(START, true, &started);
+        assert_eq!(damaged.components, Some(true));
     }
 
     #[test]
