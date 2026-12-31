@@ -3488,19 +3488,11 @@ unsafe fn paint_pinned_bar(dlg: &DialogUi, item: &DRAWITEMSTRUCT, palette: &Main
 }
 
 /// Re-applies everything that follows the scheme or the accent: the caption
-/// colour, the list colours and the subthemes of the list and the tooltip.
+/// colour, the list colours and the subtheme of the list.
 pub(super) unsafe fn refresh_main_surfaces(ui: &mut MainUi) {
     let palette = main_palette(ui.hwnd);
     let dark = scheme_dark(ui.hwnd);
     let contrast = high_contrast();
-    let dark_theme = wide("DarkMode_Explorer");
-    if !ui.tooltip.is_null() {
-        SetWindowTheme(
-            ui.tooltip,
-            if dark { dark_theme.as_ptr() } else { null() },
-            null(),
-        );
-    }
     // The rows are painted here; the subtheme gives the scroll bars the scheme.
     let items = wide(if dark {
         "DarkMode_Explorer"

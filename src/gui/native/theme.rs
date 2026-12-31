@@ -2571,7 +2571,8 @@ pub(super) fn refresh_apps_use_light_theme() {
         .with(|cell| cell.set(WINDOWS_APPS_USE_LIGHT_THEME.with(std::cell::Cell::get)));
 }
 /// Whether `settings` makes the windows dark right now. Every window reads its scheme here, and
-/// applies it again on WM_SETTINGCHANGE, which Windows sends when its app mode changes.
+/// applies it again on WM_SETTINGCHANGE, which Windows sends when its app mode changes and the
+/// main window sends to the others when another mode is saved.
 pub(super) unsafe fn settings_dark(settings: &Settings) -> bool {
     resolve_dark(settings.color_mode(), high_contrast(), apps_use_light_theme)
 }
@@ -2774,6 +2775,12 @@ unsafe fn set_dark_mode(hwnd: HWND, enabled: bool) {
     let theme = wide("DarkMode_Explorer");
     SetWindowTheme(hwnd, if enabled { theme.as_ptr() } else { null() }, null());
     EnumChildWindows(hwnd, Some(theme_child), enabled as LPARAM);
+    // A tooltip is no child of the window it belongs to.
+    for tip in owned_windows(hwnd) {
+        if window_class(tip) == "tooltips_class32" {
+            theme_tooltip(tip, enabled);
+        }
+    }
     // Modern paints the job list itself (`refresh_main_surfaces`).
     let list = GetDlgItem(hwnd, ID_JOB_LIST);
     if !list.is_null() && !modern() {
@@ -2804,6 +2811,10 @@ unsafe fn set_dark_mode(hwnd: HWND, enabled: bool) {
         }
     }
 }
+unsafe fn theme_tooltip(tip: HWND, dark: bool) {
+    let theme = wide("DarkMode_Explorer");
+    SetWindowTheme(tip, if dark { theme.as_ptr() } else { null() }, null());
+}
 /// Applies the colour scheme to every descendant, including the list header
 /// which is nested inside the list view rather than owned by the window.
 pub(super) unsafe extern "system" fn theme_child(child: HWND, lparam: LPARAM) -> BOOL {
@@ -2825,6 +2836,13 @@ pub(super) unsafe extern "system" fn theme_child(child: HWND, lparam: LPARAM) ->
         },
         null(),
     );
+    // The tooltip of a list has no owner.
+    if window_class(child).eq_ignore_ascii_case("SysListView32") {
+        let tip = SendMessageW(child, LVM_GETTOOLTIPS, 0, 0) as HWND;
+        if !tip.is_null() {
+            theme_tooltip(tip, enabled);
+        }
+    }
     // A client edge is a light frame in dark mode with no message to recolour
     // it, so those children paint their own frame.
     if enabled && (GetWindowLongPtrW(child, GWL_EXSTYLE) as u32 & WS_EX_CLIENTEDGE) != 0 {
