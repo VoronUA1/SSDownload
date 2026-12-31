@@ -1002,7 +1002,7 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
   let requestContext=requestContexts.get(`${details.tabId}\n${details.requestId}`);
   if(!requestContext && !["main_frame","sub_frame"].includes(details.type)) requestContext=rememberUnavailableContext(details);
   const mime = contentType(details.responseHeaders);
-  if(requestContext && requestContext.url===details.url) { requestContext.status=details.statusCode; requestContext.contentType=mime; requestContext.role=relatedRole(details.tabId,details.frameId,details.url)||requestContext.role; }
+  if(requestContext && requestContext.url===details.url) { requestContext.status=details.statusCode; requestContext.contentType=details.statusCode>=200 && details.statusCode<300?mime:""; requestContext.role=relatedRole(details.tabId,details.frameId,details.url)||requestContext.role; }
   const sizeHeader=(details.responseHeaders||[]).find(header=>header.name.toLowerCase()==="content-length");
   const size=Number(sizeHeader?.value);
   if ((!(isHlsMime(mime) || isDashMime(mime)) && technicalResource(details.url, mime)) || ["init","segment"].includes(relatedRole(details.tabId,details.frameId,details.url))) return;
@@ -1608,7 +1608,11 @@ async function topPageUrl(tabId, item) {
   const elsewhere = records.some(record => (embed ? record.videoId !== item.videoId && !targetFrame(record) : record.frameId !== item.frameId && !listsFrame(record))
     && record.suspectedAd !== true && record.preview !== true && record.downloadable === true
     && (record.playerId != null || record.unassociated || isEmbed(record) || (record.frameId !== 0 && !listing.has(record.frameId))));
-  if (elsewhere) return null;
+  // An embed that is hidden now, as in a closed tab of the page, is no source to offer, but the
+  // page's video could be that one.
+  const hiddenElsewhere = [...frames.values()].some(frame => frame.tabId === tabId
+    && frame.playerSignals?.hiddenEmbeds?.some(url => url !== targetHref));
+  if (elsewhere || hiddenElsewhere) return null;
   try {
     const top = safeUrl((await invoke(api.tabs, "get", tabId))?.url)?.href || null;
     const ownHref = safeUrl(embed ? item.url : item.pageUrl)?.href;
@@ -2157,11 +2161,12 @@ async function handleContentMessage(message, sender) {
       embedSeen.add(url);
       embeds.push({url,title:String(embed?.title||"").slice(0,120)});
     }
+    const hiddenEmbeds=(Array.isArray(declared?.hiddenEmbeds)?declared.hiddenEmbeds:[]).slice(0,4).flatMap(value=>safeUrl(value)?.href ?? []);
     // A message without the field (the in-page gesture report) leaves the document's
     // already reported markup facts in place; a new document starts without them.
     const playerSignals = declared
-      ? (embeds.length || declared.containers === true || declared.playerScripts === true
-        ? {embeds,containers:declared.containers===true,playerScripts:declared.playerScripts===true} : null)
+      ? (embeds.length || hiddenEmbeds.length || declared.containers === true || declared.playerScripts === true
+        ? {embeds,hiddenEmbeds,containers:declared.containers===true,playerScripts:declared.playerScripts===true} : null)
       : (otherDocument || moved ? null : previous?.playerSignals ?? null);
     const pending = pendingCapabilities.get(key);
     const siteNames=(Array.isArray(message.siteNames)?message.siteNames:[]).filter(name=>typeof name==="string").slice(0,4).map(name=>name.slice(0,120));
@@ -2219,10 +2224,11 @@ async function handleContentMessage(message, sender) {
         continue;
       }
       const { observedContentType, ...observed } = observedSourceContext(tabId, sender, sourceUrl, pageUrl || safeUrl(sender.url)?.href);
-      const effectiveType = source.contentType || observedContentType || "";
+      const playerOwnsSource=!!sourcePlayer && sourcePlayer.urls.includes(sourceUrl);
+      // A player that loads the address itself is stronger evidence than a mislabelled answer.
+      const effectiveType = source.contentType || (!playerOwnsSource && observedContentType) || "";
       const classification = classify(sourceUrl, effectiveType) || (source.kind === "file" && safeUrl(sourceUrl) ? {kind:"file",label:t("kindFile")} : null);
       if (classification) {
-        const playerOwnsSource=!!sourcePlayer && sourcePlayer.urls.includes(sourceUrl);
         if(!playerOwnsSource && !observed.requestContext && source.kind!=="file") continue;
         record(tabId, {
           url: sourceUrl,

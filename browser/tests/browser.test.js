@@ -3309,6 +3309,7 @@ test("a page scan reports player markup and keeps only resolvable embed addresse
       { url: "https://player.example/embed/one", title: "Bölüm 1" },
       { url: "https://site.example/embed/two", title: "" }
     ],
+    hiddenEmbeds: [],
     containers: true,
     playerScripts: true
   });
@@ -3327,7 +3328,7 @@ test("embed signals stay bounded to four addresses with a clipped title", () => 
     "https://player.example/embed/2", "https://player.example/embed/3"
   ]);
   // A page carrying no player markup at all reports an empty, false signal set.
-  assert.deepEqual(scanSignals(), { embeds: [], containers: false, playerScripts: false });
+  assert.deepEqual(scanSignals(), { embeds: [], hiddenEmbeds: [], containers: false, playerScripts: false });
 });
 
 test("an MSE player without captured media stays downloadable through the page address",async()=>{
@@ -4305,6 +4306,42 @@ test("generic branded player frame titles fall back to the tab title even beside
   assert.equal(state.videos[0].url, manifestUrl);
   assert.equal(state.videos[0].title, "Actual Film Title");
   assert.equal(state.videos[0].titleSource, "tab");
+});
+
+test("the type of a response hides a .m3u8 address only when it was a successful answer to a request no player owns", async () => {
+  const pageUrl = "https://site.example/watch";
+  const url = "https://cdn.example/film.m3u8";
+  const offered = async ({ statusCode, owned }) => {
+    const h = backgroundHarness();
+    const request = { tabId: 7, frameId: 0, documentId: "doc-1", documentUrl: pageUrl, type: "xmlhttprequest", url, requestId: "r-1" };
+    await h.events.beforeHeaders.listeners[0]({ ...request, requestHeaders: [] });
+    await h.events.headers.listeners[0]({ ...request, statusCode, responseHeaders: [{ name: "Content-Type", value: "text/html" }] });
+    await h.content({ channel: "ssdownload-content", event: "scan", documentId: "doc-1", pageUrl, pageTitle: "Film",
+      players: [{ id: "p1", title: "Film", urls: [owned ? url : "blob:https://site.example/player"], active: true }],
+      sources: [{ url, contentType: "", kind: "url", pageUrl, ...(owned ? { playerId: "p1" } : {}) }] });
+    return (await h.state(7)).videos.map(item => [item.kind, item.url]);
+  };
+  assert.deepEqual(await offered({ statusCode: 200, owned: false }), [["page", pageUrl]]);
+  assert.deepEqual(await offered({ statusCode: 401, owned: false }), [["hls", url]]);
+  assert.deepEqual(await offered({ statusCode: 200, owned: true }), [["hls", url]]);
+});
+
+test("a hidden second embed withholds top_page_url without being offered", async () => {
+  const top = "https://site.example/watch/99";
+  const shown = "https://player.example/player/shell.html";
+  const hidden = "https://other.example/player/second.html";
+  const handedOver = async hiddenEmbeds => {
+    const h = backgroundHarness({ tabUrl: top });
+    await h.content({ channel: "ssdownload-content", event: "scan", documentId: "dt", pageUrl: top, pageTitle: "Film", players: [], sources: [],
+      playerSignals: { embeds: [{ url: shown, title: "One" }], hiddenEmbeds, containers: false, playerScripts: false } });
+    const videos = (await h.state(7)).videos;
+    assert.ok(!videos.some(item => item.url === hidden));
+    await h.menu(`ssdownload-candidate:${videos.find(item => item.url === shown).videoId}`, { tab: { id: 7, url: top } });
+    return h.nativeRequests.find(request => request?.action?.type === "browser_media").action.request.top_page_url;
+  };
+  assert.equal(await handedOver([]), top);
+  assert.equal(await handedOver([shown]), top);
+  assert.equal(await handedOver([hidden]), undefined);
 });
 
 test("a lone embed candidate receives top_page_url fallback while multiple embeds do not", async () => {

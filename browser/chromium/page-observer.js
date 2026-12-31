@@ -163,11 +163,11 @@
     if (!enabled || !url || !blob || typeof blob.arrayBuffer !== "function") return;
     if (!(blob.size > 0 && blob.size <= LIMIT)) return;
     const blobType = type || blob.type || "";
-    blob.arrayBuffer().then(buf => {
-      try {
-        if (shouldDecodeBytes(buf, blobType, url)) observe(new TextDecoder().decode(buf), url, blobType);
-      } catch (_) {}
-    }).catch(() => {});
+    // looksLikeTextManifest() reads no further than this, so an image is not copied as a whole.
+    blob.slice(0, 259).arrayBuffer()
+      .then(head => shouldDecodeBytes(head, blobType, url) ? blob.arrayBuffer() : null)
+      .then(body => { if (body) observe(new TextDecoder().decode(body), url, blobType); })
+      .catch(() => {});
   }
   function responseWrapper(method, original) {
     return new Proxy(original, {apply(target, response, args) {

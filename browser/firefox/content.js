@@ -140,23 +140,32 @@ function queryMediaRoots(selector) {
 // of them reports nothing extra.
 const PLAYER_SIGNAL_PATTERN = /(?:^|[/.&?=_-])(?:player|jwplayer|hls|dplayer|plyr|videojs|preroll|embed|movie|video)(?:[/.&?=_-]|$)/i;
 const PLAYER_CONTAINER_SELECTOR = '[id*="player" i],[class*="player" i],[id*="video" i],[class*="video" i],[id*="movie" i],[class*="movie" i]';
-const AD_CONTAINER_MARKER = /(?:^|[\s_-])(?:ad|ads|advert|advertisement|reklam|ima)(?:$|[\s_-])|videoAdUi/i;
-function isPlayerContainer(node) {
-  const marker = `${node.id || ""} ${typeof node.className === "string" ? node.className : ""}`;
-  if (AD_CONTAINER_MARKER.test(marker) || node.checkVisibility?.() === false) return false;
+// The names ad scripts give their boxes, as whole words: "download-container" and "lead-wrapper"
+// end in the same letters.
+const AD_BOX_NAME = /(?:^|[\s_-])(?:ad-container|ad-slot|ad-wrapper|ima-slot|video-ads|vjs-ad)(?:$|[\s_-])|(?:^|\s)videoAdUi/i;
+const AD_ADDRESS = /(?:^|[/?&._-])(?:doubleclick|adserver|advertisement|dclk_video_ads|web_video_ads|2mdn|googlesyndication|imasdk)(?:[/?&._=-]|$)/i;
+function isAdBox(node) {
+  return AD_BOX_NAME.test(`${node.id || ""} ${typeof node.className === "string" ? node.className : ""}`);
+}
+function inAdBox(node) {
+  for (let box = node; box; box = box.parentElement) if (isAdBox(box)) return true;
+  return false;
+}
+// Large enough for the smallest player, an audio bar; helper frames measure a pixel or nothing.
+function roomForPlayer(width, height) {
+  return width >= TILE_MIN_WIDTH && height >= TILE_MIN_AUDIO_HEIGHT;
+}
+function showsPlayer(node) {
   const rect = node.getBoundingClientRect?.();
-  return !rect || (rect.width >= TILE_MIN_WIDTH && rect.height >= TILE_MIN_VIDEO_HEIGHT);
+  return node.checkVisibility?.() !== false && (!rect || roomForPlayer(rect.width, rect.height));
 }
 function collectPlayerSignals(containers = queryMediaRoots(PLAYER_CONTAINER_SELECTOR)) {
-  if (!topLevelDocument() && typeof innerWidth === "number" && typeof innerHeight === "number"
-    && (innerWidth < TILE_MIN_WIDTH || innerHeight < TILE_MIN_VIDEO_HEIGHT)) {
-    return {embeds: [], containers: false, playerScripts: false};
+  if (!topLevelDocument() && typeof innerWidth === "number" && typeof innerHeight === "number" && !roomForPlayer(innerWidth, innerHeight)) {
+    return {embeds: [], hiddenEmbeds: [], containers: false, playerScripts: false};
   }
-  const embeds = [], seen = new Set();
+  const embeds = [], hiddenEmbeds = [], seen = new Set();
   for (const node of queryMediaRoots("iframe")) {
     if (embeds.length >= 4) break;
-    const rect = node.getBoundingClientRect?.();
-    if ((rect && (rect.width < TILE_MIN_WIDTH || rect.height < TILE_MIN_VIDEO_HEIGHT)) || node.checkVisibility?.() === false) continue;
     const title = String(node.title || node.getAttribute?.("title") || "").trim().slice(0, 120);
     if (/^(?:advertisement|reklam)$/i.test(title)) continue;
     const declared = node.getAttribute?.("src") || node.src || node.getAttribute?.("data-src") || node.getAttribute?.("data-lazy-src") || "";
@@ -164,11 +173,15 @@ function collectPlayerSignals(containers = queryMediaRoots(PLAYER_CONTAINER_SELE
     // An unloaded placeholder (about:blank, srcdoc, javascript:) and a MediaSource
     // address name no document to resolve, so neither is an embed candidate.
     if (!url || url.startsWith("blob:") || seen.has(url) || !PLAYER_SIGNAL_PATTERN.test(url)) continue;
+    if (!showsPlayer(node)) {
+      if (hiddenEmbeds.length < 4 && !AD_ADDRESS.test(url)) hiddenEmbeds.push(url);
+      continue;
+    }
     seen.add(url);
     embeds.push({url, title});
   }
   const playerScripts = queryMediaRoots("script[src]").some(node => PLAYER_SIGNAL_PATTERN.test(absoluteUrl(String(node.src || node.getAttribute?.("src") || ""))));
-  return {embeds, containers:containers.some(isPlayerContainer), playerScripts};
+  return {embeds, hiddenEmbeds, containers:containers.some(node => !isAdBox(node) && showsPlayer(node)), playerScripts};
 }
 function pageUrl() { return /^https?:/.test(location.href) ? location.href : /^https?:/.test(document.baseURI) ? document.baseURI : document.referrer; }
 function pageTitle() {
@@ -385,15 +398,15 @@ function players(found = queryMediaRoots("video, audio")) {
     const identity=playerIdentity(media);
     const rect = media.getBoundingClientRect?.();
     const rawTitle = String(media.getAttribute("title") || "").trim();
-    const description = `${media.id || ""} ${media.className || ""} ${media.getAttribute("aria-label") || ""} ${rawTitle}`;
+    const description = `${media.id || ""} ${media.className || ""} ${media.getAttribute("aria-label") || ""}`;
     const link=media.closest?.('a[href]');
     let promotionalLink=false;
     try { promotionalLink=!!link && (/sponsored/i.test(link.rel) || (/nofollow/i.test(link.rel) && link.target==="_blank" && new URL(link.href).origin!==new URL(pageUrl()).origin)); } catch (_) {}
     const adSignals=[];
     if (/(?:^|[\s_-])(ad|advert|advertisement|reklam)(?:$|[\s_-])/i.test(description)) adSignals.push("player-identity");
     if (/^(?:ad|advert|advertisement|reklam)$/i.test(rawTitle)) adSignals.push("ad-title");
-    if (media.closest?.('[data-ad], [data-ad-slot], [aria-label="Advertisement"], [aria-label="Reklam"], [class*="ad-container" i], [id*="ad-container" i], [class*="ad-slot" i], [class*="ad-wrapper" i], [class*="ima-slot" i], [class*="video-ads" i], [class*="vjs-ad" i]')) adSignals.push("ad-container");
-    if (/(?:^|[/?&._-])(?:doubleclick|adserver|advertisement|dclk_video_ads|web_video_ads|2mdn|googlesyndication|imasdk)(?:[/?&._=-]|$)/i.test(current)) adSignals.push("request-host");
+    if (media.closest?.('[data-ad], [data-ad-slot], [aria-label="Advertisement"], [aria-label="Reklam"]') || inAdBox(media)) adSignals.push("ad-container");
+    if (AD_ADDRESS.test(current)) adSignals.push("request-host");
     if (promotionalLink) adSignals.push("promotional-link");
     if (media.autoplay && media.loop && (media.muted || media.defaultMuted)) adSignals.push("playback-pattern");
     if (hasSkipAdControl(media)) adSignals.push("skip-control");
