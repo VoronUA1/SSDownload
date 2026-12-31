@@ -208,28 +208,89 @@ test("an advertisement in the film's player under the film's title lends it no p
   assert.deepEqual(await back(false), [[PAGE, "Film A"]], "the film goes on without a request");
 });
 
-// An advertisement that plays in an element of its own over the film's player, as content.js reports it.
-const overlaid = (name, fields = {}) => player({ id: `over-${name}`, element: "over", title: "Advertisement", explicitTitle: true, urls: [`https://ads.example/${name}.mp4`],
-  adSignals: ["ad-title", "ad-container"], played: true, ...fields });
+// A film behind a recognised pre-roll. The advertisement plays in the `film`'s own element or in its `own`, from a
+// `spot`; the film's playlists are requested at the times in `seen`. `move` opens the next film while the advertisement
+// plays (`tab` moves the page around the player's `frame`), `again` reports the advertisement once more after that. Resolves to what the film's button hands over.
+const NEXT = "https://site.example/films/2";
+const SPOTS = {
+  file: { url: "https://ads.example/spot.mp4", mime: "video/mp4" },
+  "redirected file": { url: "https://ads.example/spot", redirect: "https://media.example/9/spot", mime: "video/mp4" },
+  "file nobody saw": { url: "https://ads.example/spot.mp4", unseen: true },
+  mse: { url: "blob:https://site.example/spot", stream: "https://media.example/spot.m3u8", mime: HLS },
+  hls: { url: "https://media.example/spot.m3u8", mime: HLS },
+  dash: { url: "https://media.example/spot.mpd", mime: "application/dash+xml" },
+  "HLS without a file name": { url: "https://media.example/spot", mime: HLS },
+  "redirected HLS": { url: "https://media.example/spot", redirect: "https://media.example/9/spot.m3u8", mime: HLS }
+};
+async function afterAdvert({ firefox = false, element = "own", spot = "file", seen = {}, move = null, again = false, adverts = 1, waiting = {}, frame = 0, loaded = true } = {}) {
+  const h = await openBrowser({ firefox, tabs: [{ id: 7, url: PAGE, title: "Film A", frames: [{ frameId: 3, url: "https://video.example/embed" }] }] });
+  let title = "Film A";
+  const numbered = number => number ? `?${number}` : "";
+  const requests = async when => { for (const name of seen[when] ?? []) await h.network({ url: listOf(name), mime: HLS, frame }); };
+  const report = async (...players) => { await h.advance(500); await h.scan({ frame, title, players }); await h.advance(500); };
+  const film = (fields = {}) => player({ id: "film", element: "film", title, urls: [], active: false, ...fields });
+  const advert = number => player({ id: `advert-${number}`, element: element === "own" ? "over" : "film", title, urls: [SPOTS[spot].url + numbered(number)], played: loaded, adSignals: ["ad-container", "skip-control"] });
+  const showing = number => element === "own" ? [film(waiting), advert(number)] : [advert(number)];
+  if (frame) await h.scan();
+  await report(film(waiting));
+  await requests("before");
+  for (let number = 0; number < adverts; number += 1) {
+    const { url, stream, redirect, mime, unseen } = SPOTS[spot];
+    if (!unseen) await h.network({ url: stream ?? url + numbered(number), redirect: redirect && redirect + numbered(number), mime, type: stream ? "xmlhttprequest" : "media", frame });
+    await report(...showing(number));
+  }
+  await requests("during");
+  if (seen.during) await report(...showing(adverts - 1));
+  if (move) {
+    title = "Film B";
+    if (move !== "title") await h.sameDocument(NEXT);
+    await requests("moved");
+    if (again) await report(...showing(adverts - 1));
+    await requests("later");
+  }
+  await requests("after");
+  await report(film({ urls: ["blob:https://site.example/film-plays"], active: true, played: true, ...(waiting.urls ? { urls: waiting.urls } : {}) }));
+  const { error } = await h.tile("film", { frame });
+  return error ?? h.handoffs().at(-1).url;
+}
 
-for (const firefox of [false, true]) test(`a film keeps the playlist it requested before several advertisements in ${firefox ? "Firefox" : "Chrome"}`, async () => {
-  const handed = async (waiting, playing, requests = []) => {
-    const h = await openBrowser({ firefox });
-    const step = async (...players) => { await h.advance(500); await h.scan({ players }); };
-    await step(waiting);
-    await h.network({ url: listOf("film"), mime: HLS });
-    await step(waiting, overlaid("one"));
-    await step(waiting, overlaid("two"));
-    await step(waiting, overlaid("two", { active: false, played: false }));
-    for (const name of requests) await h.network({ url: listOf(name), mime: HLS });
-    await step(playing);
-    await h.tile(playing.id);
-    return h.handoffs().at(-1)?.url;
-  };
-  const empty = player({ urls: [], active: false }), film = player({ played: true });
-  assert.equal(await handed(empty, film), listOf("film"), "before the film started");
-  assert.equal(await handed({ ...film, active: false }, film), listOf("film"), "in the middle of the film");
-  assert.equal(await handed(empty, film, ["next"]), listOf("next"), "a playlist requested after the advertisements comes first");
+for (const firefox of [false, true]) test(`a film keeps the playlist it requested before advertisements that play files in ${firefox ? "Firefox" : "Chrome"}`, async () => {
+  const at = options => afterAdvert({ firefox, ...options });
+  for (const element of ["own", "film"]) {
+    assert.equal(await at({ element, seen: { before: ["film"] } }), listOf("film"), element);
+    assert.equal(await at({ element, seen: { during: ["film"] } }), listOf("film"), `${element}, requested meanwhile`);
+    assert.equal(await at({ element, adverts: 3, seen: { before: ["film"] } }), listOf("film"), `${element}, several`);
+    assert.equal(await at({ element, seen: { before: ["film"], after: ["next"] } }), listOf("next"), `${element}, one requested after them comes first`);
+    assert.equal(await at({ element }), PAGE, `${element}, none requested`);
+    assert.equal(await at({ element, seen: { before: ["film", "other"] } }), PAGE, `${element}, two that nothing tells apart`);
+  }
+  assert.equal(await at({ spot: "redirected file", adverts: 2, seen: { before: ["film"] } }), listOf("film"), "redirected");
+  const started = { urls: ["blob:https://site.example/film"], played: true };
+  assert.equal(await at({ seen: { before: ["film"] }, waiting: started }), listOf("film"), "in the middle of the film");
+});
+
+for (const spot of ["file nobody saw", "mse", "hls", "dash", "HLS without a file name", "redirected HLS"]) test(`the stream of an advertisement never becomes the film's (${spot})`, async () => {
+  for (const element of ["own", "film"]) {
+    for (const seen of [{}, { before: ["film"] }, { during: ["film"] }]) for (const loaded of [true, false]) {
+      assert.equal(await afterAdvert({ element, spot, seen, loaded }), PAGE, JSON.stringify([element, seen, loaded]));
+    }
+    assert.equal(await afterAdvert({ element, spot, seen: { after: ["film"] } }), listOf("film"), `${element}, requested after it`);
+  }
+});
+
+test("the playlist of a film never survives a move to the next one during the advertisement", async () => {
+  for (const element of ["own", "film"]) for (const again of [false, true]) {
+    const label = JSON.stringify([element, again]);
+    assert.equal(await afterAdvert({ element, move: "address", again, seen: { before: ["a"] } }), NEXT, label);
+    assert.equal(await afterAdvert({ element, move: "address", again, seen: { before: ["a"], after: ["b"] } }), listOf("b"), label);
+    assert.notEqual(await afterAdvert({ element, move: "address", again, seen: { before: ["a"], moved: ["b"] } }), listOf("a"), label);
+    assert.equal(await afterAdvert({ element, move: "title", again, seen: { before: ["a"] } }), PAGE, `${label}, under another title`);
+    assert.equal(await afterAdvert({ element, move: "tab", again, frame: 3, seen: { before: ["a"] } }), "https://video.example/embed", `${label}, the page around the player moved`);
+  }
+});
+
+test("a page that moved before its film was requested keeps the film's playlist", async () => {
+  assert.equal(await afterAdvert({ move: "address", again: true, seen: { later: ["b"] } }), listOf("b"));
 });
 
 test("an advertisement never carries the title of the page and is taken by explicit choice alone", async () => {

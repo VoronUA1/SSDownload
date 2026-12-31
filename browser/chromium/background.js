@@ -586,7 +586,9 @@ function videoRecords(tabId) {
     const directByPlayer=new Map(frame.players.map(p=>[p,roots.filter(item=>item.downloadable && inFrameDocument(item) && [...descendants(item)].some(u=>p.urls.includes(u)))]));
     const assigned=new Set([...directByPlayer.values()].flat());
     const observed=roots.filter(item=>inFrameDocument(item) && ["hls","dash"].includes(item.kind) && item.lastSeen>=frame.since && !assigned.has(item));
-    const newer=observed.filter(item=>item.lastSeen>=frame.startedOver), manifests=newer.length?newer:observed;
+    const newer=observed.filter(item=>item.lastSeen>=frame.startedOver);
+    // Several playlists from before an advertisement do not tell which one is the film's.
+    const manifests=newer.length?newer:frame.keptOverAdvert && observed.length>1?[]:observed;
     // Concealed media that is not playing (a seek-bar preview) is no player the user watches:
     // it neither offers a candidate nor makes the page's one blob player ambiguous.
     const shown=frame.players.filter(p=>!p.concealed || p.active);
@@ -735,6 +737,10 @@ api.webNavigation?.onCommitted?.addListener(async details => {
   if (details.frameId === 0) { forgetDocuments(details.tabId, details.documentId); saveSession(); }
   await pruneFrames(details.tabId);
 });
+// A player in a frame can go on to the film of the page's new address while its own document stays the same.
+function notePageChange(tabId) {
+  for (const frame of frames.values()) if (frame.tabId === tabId && frame.frameId !== 0) frame.shownSince = Date.now();
+}
 // A document that changes its address may show another film from then on; the next report tells
 // whether it does (see `handleContentMessage`).
 const noteAddressChange = async details => {
@@ -742,6 +748,7 @@ const noteAddressChange = async details => {
   const frame = frames.get(`${details.tabId}\n${details.frameId}`);
   if (!frame || frame.url === details.url) return;
   frame.movedAt ??= Date.now();
+  if (details.frameId === 0) notePageChange(details.tabId);
   saveSession();
 };
 api.webNavigation?.onHistoryStateUpdated?.addListener(noteAddressChange);
@@ -2158,12 +2165,22 @@ async function handleContentMessage(message, sender) {
     // In an unchanged document at an unchanged address, a player that recreates its MediaSource before it held any data
     // is still starting its film, so the manifests stay. Any later change of the source can be another film.
     const startsOver = (old, p) => !otherDocument && !moved && movedAt === undefined && !old.loaded
-      && p.element === old.element && p.title === old.title
+      && p.element === old.element && p.title === old.title && suspectedAd(p) === suspectedAd(old)
       && old.urls.every(u => u.startsWith("blob:"))
       && p.urls.length > 0 && p.urls.every(u => u.startsWith("blob:"));
     const ended = previous ? previous.players.filter(old=>old.urls.length && !players.some(p=>sameSource(old, p))) : [];
-    // An advertisement that ends in a player of its own ends no film.
-    const replaced = ended.some(old=>!suspectedAd(old) && !players.some(p=>startsOver(old, p)));
+    // Another address or title can mean another film from then on.
+    const pageTitle = String(message.pageTitle||"").slice(0,180);
+    const shownSince = movedAt ?? (moved || previous && previous.pageTitle !== pageTitle ? Date.now() : previous?.shownSince);
+    if (moved && frameId === 0 && movedAt === undefined) notePageChange(tabId);
+    // An advertisement whose file the browser was seen to load requests no playlist, so the ones seen are the film's and
+    // stay when it ends. Any other advertisement may have brought one, and one from before a change may be another film's.
+    const inFrame = [...(mediaByTab.get(tabId)?.values() || [])].filter(item => item.frameId === frameId);
+    const answered = (item, url) => [item, ...(item.requestContext?.redirects || [])].some(seen => withoutHash(seen.url) === withoutHash(url));
+    const playsFiles = old => old.urls.every(url => inFrame.some(item => item.kind === "video" && item.source === "network" && answered(item, url)));
+    const leavesFilm = old => suspectedAd(old) && playsFiles(old) && !inFrame.some(item => ["hls","dash"].includes(item.kind) && item.firstSeen < shownSince);
+    const kept = !otherDocument && ended.some(leavesFilm);
+    const replaced = ended.some(old=>!leavesFilm(old) && !players.some(p=>startsOver(old, p)));
     // What was observed before this belongs to the film that is gone: the new one began when the page changed
     // its address, or else after the last report that still showed the old one.
     const since = otherDocument || replaced ? movedAt ?? previous.updatedAt : previous?.since || 0;
@@ -2202,10 +2219,11 @@ async function handleContentMessage(message, sender) {
     const pending = pendingCapabilities.get(key);
     const siteNames=(Array.isArray(message.siteNames)?message.siteNames:[]).filter(name=>typeof name==="string").slice(0,4).map(name=>name.slice(0,120));
     frames.set(key, {tabId, frameId, documentId, url:frameUrl, opaque:sender.origin==="null", players,responseStatus,playerSignals,hiddenEmbeds,
-      pageTitle:String(message.pageTitle||"").slice(0,180), tabTitle:String(sender.tab.title||"").slice(0,180), tabHost:urlHost(sender.tab.url)||"", siteNames,
+      pageTitle, tabTitle:String(sender.tab.title||"").slice(0,180), tabHost:urlHost(sender.tab.url)||"", siteNames,
       observationCapabilities:(!otherDocument ? previous?.observationCapabilities : null)
         || (pending?.documentId === documentId ? pending.capabilities : null),
-      since, startedOver, updatedAt:Date.now()});
+      since, startedOver, shownSince:otherDocument || replaced ? undefined : shownSince,
+      keptOverAdvert:!otherDocument && !replaced && (kept || previous?.keptOverAdvert === true), updatedAt:Date.now()});
     pendingCapabilities.delete(key);
     evictOldestFrames();
   }
