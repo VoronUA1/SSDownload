@@ -144,14 +144,19 @@ const PLAYER_CONTAINER_SELECTOR = '[id*="player" i],[class*="player" i],[id*="vi
 // end in the same letters.
 const AD_BOX_NAME = /(?:^|[\s_-])(?:ad-container|ad-slot|ad-wrapper|ima-slot|video-ads|vjs-ad)(?:$|[\s_-])|(?:^|\s)videoAdUi/i;
 // VPAID, the interface of video advertisements, in the name of the box an advertisement runs in.
-const AD_INTERFACE_NAME = /(?:^|[\s_-])vpaid/i;
+const AD_INTERFACE_SELECTOR = '[id^="vpaid" i], [id*="-vpaid" i], [id*="_vpaid" i]';
 const AD_ADDRESS = /(?:^|[/?&._-])(?:doubleclick|adserver|advertisement|dclk_video_ads|web_video_ads|2mdn|googlesyndication|imasdk)(?:[/?&._=-]|$)/i;
 function isAdBox(node) {
   return AD_BOX_NAME.test(`${node.id || ""} ${typeof node.className === "string" ? node.className : ""}`);
 }
-// The host alone tells an ad server: the path of any site can hold the same words.
-function onAdServer(address) {
+function hostNamesAds(address) {
   return AD_ADDRESS.test(String(address).split("/", 3).join("/"));
+}
+// The host alone tells an ad server: the path of any site can hold the same words. On a site whose own host holds
+// them they say nothing, neither about its files nor about the players in its frames.
+function onAdServer(address) {
+  const site = topLevelDocument() ? location.origin : location.ancestorOrigins ? [...location.ancestorOrigins].at(-1) : window.parent === window.top ? document.referrer : "";
+  return hostNamesAds(address) && !hostNamesAds(site);
 }
 // A document in a frame below an ad server's shows what that server chose, whatever its own address is.
 // A browser that names no ancestors still has the referrer: the document that holds the frame.
@@ -166,12 +171,17 @@ function inAdFrame() {
 function suspectedAd(player) {
   return player.adSignals.length >= 2 || player.adSignals.includes("ad-title") || player.adSignals.includes("ad-server");
 }
-// The boxes around a node, out through shadow roots and the frames whose page this document can read: an ad script
-// writes its player into frames of its own inside the page's ad slot.
-function boxesAround(node) {
-  const boxes = [];
-  for (let box = node; box; box = box.parentElement || box.getRootNode?.().host || box.ownerDocument?.defaultView?.frameElement) boxes.push(box);
-  return boxes;
+function inAdBox(node) {
+  if (node.closest?.('[data-ad], [data-ad-slot], [aria-label="Advertisement"], [aria-label="Reklam"]')) return true;
+  for (let box = node; box; box = box.parentElement) if (isAdBox(box)) return true;
+  return false;
+}
+// A player and what holds its document: the hosts of shadow roots and the frames whose page this document can read. An
+// ad script writes its player into frames of its own inside the page's ad slot.
+function withHolders(media) {
+  const nodes = [];
+  for (let node = media; node; node = node.getRootNode?.().host || node.ownerDocument?.defaultView?.frameElement) nodes.push(node);
+  return nodes;
 }
 // Large enough for the smallest player, an audio bar; helper frames measure a pixel or nothing.
 function roomForPlayer(width, height) {
@@ -444,9 +454,9 @@ function players(found = queryMediaRoots("video, audio")) {
     const adSignals=[];
     if (/(?:^|[\s_-])(ad|advert|advertisement|reklam)(?:$|[\s_-])/i.test(description)) adSignals.push("player-identity");
     if (/^(?:ad|advert|advertisement|reklam)$/i.test(rawTitle)) adSignals.push("ad-title");
-    const boxes=boxesAround(media);
-    if (boxes.some(box=>isAdBox(box) || box.matches?.('[data-ad], [data-ad-slot], [aria-label="Advertisement"], [aria-label="Reklam"]'))) adSignals.push("ad-container");
-    if (boxes.some(box=>AD_INTERFACE_NAME.test(box.id))) adSignals.push("ad-interface");
+    const holders=withHolders(media);
+    if (holders.some(inAdBox)) adSignals.push("ad-container");
+    if (holders.some(node=>node.closest?.(AD_INTERFACE_SELECTOR))) adSignals.push("ad-interface");
     if (AD_ADDRESS.test(current)) adSignals.push("request-host");
     if (promotionalLink) adSignals.push("promotional-link");
     if (media.autoplay && media.loop && (media.muted || media.defaultMuted)) adSignals.push("playback-pattern");
@@ -465,8 +475,9 @@ function players(found = queryMediaRoots("video, audio")) {
       loop:media.loop===true, muted:media.muted===true || media.volume===0,
       userActivated:Date.now()-lastUserGestureAt<15000, adSignals,tracks:playerTracks(media,identity.id)};
   });
-  // A page can hide its film while an advertisement plays in the same place. That film is still the one the user came for.
-  const adverts = found.filter((_, index) => list[index].active && list[index].visible && !list[index].concealed && suspectedAd(list[index]));
+  // A page can hide its film while an advertisement stands in the same place, playing or paused. That film is still the
+  // one the user came for.
+  const adverts = found.filter((_, index) => (list[index].active || list[index].played) && list[index].visible && !list[index].concealed && suspectedAd(list[index]));
   list.forEach((player, index) => {
     if (player.concealed && player.urls.length && !suspectedAd(player) && adverts.some(advert => samePlace(advert, found[index]))) player.concealed = false;
   });
@@ -936,9 +947,11 @@ function drawnTiles() { return pageOverlay ? [...overlays.values(), pageOverlay]
 
 // The parent a node is rendered in: the slot it fills, or the host of its shadow root.
 function flatParent(node) { return node.assignedSlot || node.parentElement || node.getRootNode?.()?.host || null; }
+// A form's control named "matches" stands in the place of the form's own function.
+function matches(node, selector) { return typeof node.matches === "function" && node.matches(selector); }
 // The nearest element around a node, the node included, that matches.
 function closestRendered(node, selector) {
-  for (let at = node; at; at = flatParent(at)) if (at.matches?.(selector)) return at;
+  for (let at = node; at; at = flatParent(at)) if (matches(at, selector)) return at;
   return null;
 }
 const TOP_LAYER = typeof HTMLElement === "function" && HTMLElement.prototype.showPopover ? "dialog:modal, :fullscreen, :popover-open" : "dialog:modal, :fullscreen";
@@ -960,7 +973,7 @@ function clipsOf(node) {
       if (across || down) found.push([at, across, down]);
       position = style.position;
     }
-    if (at.matches(TOP_LAYER)) break;
+    if (matches(at, TOP_LAYER)) break;
   }
   clips.set(node, found);
   return found;

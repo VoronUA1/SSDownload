@@ -293,6 +293,20 @@ test("a page that moved before its film was requested keeps the film's playlist"
   assert.equal(await afterAdvert({ move: "address", again: true, seen: { later: ["b"] } }), listOf("b"));
 });
 
+test("a click on the film's button gives the advertisement no title of the page", async () => {
+  const h = await openBrowser({ tabs: [{ id: 7, url: PAGE, title: "My film | Site" }] });
+  const film = id => player({ id, title: "My film", urls: [`https://cdn.example/${id}.mp4`] });
+  const advert = player({ id: "ad", title: "My film", urls: ["https://ads.example/spot.mp4"], adSignals: ["ad-server"] });
+  for (const { urls: [url] } of [film("1"), film("2"), advert]) await h.network({ url, type: "media", mime: "video/mp4" });
+  await h.scan({ title: "My film", players: [film("1"), film("2"), advert] });
+  await h.advance(1000);
+  await h.tile("1");
+  assert.equal(h.handoffs().at(-1).filename, "My film", "one film of several takes it");
+  await h.advance(1000);
+  await h.click(h.entry(/\bad\b/i));
+  assert.deepEqual([h.handoffs().at(-1).url, h.handoffs().at(-1).filename], [advert.urls[0], null]);
+});
+
 test("an advertisement never carries the title of the page and is taken by explicit choice alone", async () => {
   const clip = { url: "https://ads.example/clip.mp4", type: "media", mime: "video/mp4" };
   for (const [frame, title] of [[0, "Film"], [3, "Film"], [3, ""]]) {

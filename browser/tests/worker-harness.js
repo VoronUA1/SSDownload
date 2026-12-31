@@ -383,10 +383,10 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
     },
     // The links content.js finds in a document; one without them has no content script.
     links(links, { tab = 7, frame = 0 } = {}) { tabList.get(tab).links.set(frame, links); },
-    // The click on a player's tile.
+    // The click on a player's tile, whose message names no page title.
     async tile(playerId, { tab = 7, frame = 0, mediaKind = "video" } = {}) {
       const fields = tabList.get(tab).reports.get(frame);
-      const reply = await send(reportMessage(tab, frame, { ...fields, event: "download-video", mediaKind, playerId }), tab, frame);
+      const reply = await send(reportMessage(tab, frame, { ...fields, event: "download-video", mediaKind, playerId, pageTitle: undefined }), tab, frame);
       await settle();
       return plain(reply);
     },

@@ -619,7 +619,7 @@ function videoRecords(tabId) {
       const contentPlayers=sourcedPlayers.filter(p=>!suspectedAd(p) && !(p.loop && p.muted && !p.userActivated));
       // The page's title belongs to its film, never to an advertisement.
       const onePlayer=!ad && (contentPlayers.length || sourcedPlayers.length)===1;
-      const distinctPlayerTitle=player.title && player.title!==frameTitle && player.title!==frame.tabTitle && !/^(?:video|player|embed|master|index|manifest|stream|hls|dash)$/i.test(player.title.trim()) && !PLACEHOLDER_TITLE.test(player.title.trim());
+      const distinctPlayerTitle=player.title && !(ad && player.title===frame.shownTitle) && player.title!==frameTitle && player.title!==frame.tabTitle && !/^(?:video|player|embed|master|index|manifest|stream|hls|dash)$/i.test(player.title.trim()) && !PLACEHOLDER_TITLE.test(player.title.trim());
       const title = player.explicitTitle ? player.title : onePlayer && descriptiveFrameTitle ? frameTitle : onePlayer ? (frame.tabTitle || player.title) : distinctPlayerTitle ? player.title : t("playerTitleFallback", player.id);
       // Only a title that names content is a suggestion for the file name (see suggestedFilename).
       const titleSource=player.explicitTitle?"element":onePlayer&&descriptiveFrameTitle?"frame":onePlayer&&descriptiveTabTitle?"tab":distinctPlayerTitle&&descriptiveTitle(player.title,frameHost,frame.siteNames)?"player":"generic";
@@ -2170,8 +2170,9 @@ async function handleContentMessage(message, sender) {
       && p.urls.length > 0 && p.urls.every(u => u.startsWith("blob:"));
     const ended = previous ? previous.players.filter(old=>old.urls.length && !players.some(p=>sameSource(old, p))) : [];
     // Another address or title can mean another film from then on.
-    const pageTitle = String(message.pageTitle||"").slice(0,180);
-    const shownSince = movedAt ?? (moved || previous && previous.pageTitle !== pageTitle ? Date.now() : previous?.shownSince);
+    // The report of a click on a button names no page title; the last one known still holds.
+    const shownTitle = typeof message.pageTitle === "string" ? message.pageTitle.slice(0,180) : previous?.shownTitle;
+    const shownSince = movedAt ?? (moved || previous && previous.shownTitle !== shownTitle ? Date.now() : previous?.shownSince);
     if (moved && frameId === 0 && movedAt === undefined) notePageChange(tabId);
     // An advertisement whose file the browser was seen to load requests no playlist, so the ones seen are the film's and
     // stay when it ends. Any other advertisement may have brought one, and one from before a change may be another film's.
@@ -2219,7 +2220,7 @@ async function handleContentMessage(message, sender) {
     const pending = pendingCapabilities.get(key);
     const siteNames=(Array.isArray(message.siteNames)?message.siteNames:[]).filter(name=>typeof name==="string").slice(0,4).map(name=>name.slice(0,120));
     frames.set(key, {tabId, frameId, documentId, url:frameUrl, opaque:sender.origin==="null", players,responseStatus,playerSignals,hiddenEmbeds,
-      pageTitle, tabTitle:String(sender.tab.title||"").slice(0,180), tabHost:urlHost(sender.tab.url)||"", siteNames,
+      pageTitle:String(message.pageTitle||"").slice(0,180), shownTitle, tabTitle:String(sender.tab.title||"").slice(0,180), tabHost:urlHost(sender.tab.url)||"", siteNames,
       observationCapabilities:(!otherDocument ? previous?.observationCapabilities : null)
         || (pending?.documentId === documentId ? pending.capabilities : null),
       since, startedOver, shownSince:otherDocument || replaced ? undefined : shownSince,
