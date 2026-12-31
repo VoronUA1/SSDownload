@@ -1117,6 +1117,8 @@
   "The install helper could not be started": "Pembantu pemasangan tidak dapat dimulai",
   "The installation could not be started: {e:#}": "Penginstalan tidak dapat dimulai: {e:#}",
   "The installation could not be started: {error:#}{moved}": "Penginstalan tidak dapat dimulai: {error:#}{moved}",
+  "The check of the installer did not finish in time": "Pemeriksaan penginstal tidak selesai tepat waktu",
+  "The check of the installer could not be started: {error}": "Pemeriksaan penginstal tidak dapat dimulai: {error}",
   "The integrity of the installed media components could not be verified; the app downloads them again": "Integritas komponen media yang terpasang tidak dapat diverifikasi; aplikasi mengunduhnya lagi",
   "The job ID is invalid": "ID tugas tidak valid",
   "The job failed; retry from the row menu or open the error details.": "Tugas gagal; coba lagi dari menu baris atau buka detail kesalahan.",

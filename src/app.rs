@@ -243,7 +243,6 @@ impl App {
         if let Some(warning) = startup_warning {
             app.message(warning, true);
         }
-        let interrupted = crate::update::interrupted_update(app.paths());
         // The installer helper must keep the staged Setup until the silent
         // install finishes, so leftovers from a completed or aborted update
         // move into the quarantine folder here, with the path reported.
@@ -275,9 +274,6 @@ impl App {
                 ),
                 true,
             );
-        }
-        if let Some(version) = interrupted {
-            crate::update::offer_again(&app, &version);
         }
         Ok(app)
     }
@@ -686,9 +682,17 @@ impl App {
         &self,
         mut action: Action,
     ) -> Result<crate::model::CommandResult> {
-        if matches!(action, Action::Quit) {
+        match action {
             // Another program asks: a Setup, winget or an uninstall. It counts during an exit too.
-            self.inner.updates.withdraw();
+            Action::Quit => {
+                self.inner.updates.withdraw();
+                self.request_quit();
+                return Ok(crate::model::CommandResult::default());
+            }
+            Action::ShowWindow | Action::Status => {
+                crate::update::report_install_failure(self.paths());
+            }
+            _ => {}
         }
         let result = (|| {
             if self.inner.shutdown.load(Ordering::Acquire) {
@@ -915,8 +919,8 @@ impl App {
             );
         }
         match action {
-            // Result-producing actions are handled by `dispatch_result`.
-            Action::Log { .. } | Action::Diagnose { .. } => {}
+            // Result-producing actions and the quit are handled by `dispatch_result`.
+            Action::Log { .. } | Action::Diagnose { .. } | Action::Quit => {}
             Action::Capabilities
             | Action::AddStatus { .. }
             | Action::BeginSourceRefresh { .. }
@@ -1466,7 +1470,6 @@ impl App {
                 let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
                 ui.show_window_seq = ui.show_window_seq.wrapping_add(1);
             }
-            Action::Quit => self.request_quit(),
         }
         Ok(())
     }

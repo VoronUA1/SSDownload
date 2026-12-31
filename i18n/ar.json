@@ -1034,6 +1034,8 @@
   "The install helper could not be started": "تعذّر بدء أداة مساعدة التثبيت",
   "The installation could not be started: {e:#}": "تعذّر بدء التثبيت: {e:#}",
   "The installation could not be started: {error:#}{moved}": "تعذّر بدء التثبيت: {error:#}{moved}",
+  "The check of the installer did not finish in time": "لم ينتهِ فحص ملف التثبيت في الوقت المحدد",
+  "The check of the installer could not be started: {error}": "تعذّر بدء فحص ملف التثبيت: {error}",
   "The integrity of the installed media components could not be verified; the app downloads them again": "تعذّر التحقق من سلامة مكونات الوسائط المثبّتة؛ سيعيد التطبيق تنزيلها",
   "The job ID is invalid": "معرّف المهمة غير صالح",
   "The job failed; retry from the row menu or open the error details.": "فشلت المهمة؛ أعد المحاولة من قائمة الصف أو افتح تفاصيل الخطأ.",

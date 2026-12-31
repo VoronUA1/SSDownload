@@ -1034,6 +1034,8 @@
   "The install helper could not be started": "Der Installationshelfer konnte nicht gestartet werden",
   "The installation could not be started: {e:#}": "Die Installation konnte nicht gestartet werden: {e:#}",
   "The installation could not be started: {error:#}{moved}": "Die Installation konnte nicht gestartet werden: {error:#}{moved}",
+  "The check of the installer did not finish in time": "Die Prüfung der Setup-Datei wurde nicht rechtzeitig fertig",
+  "The check of the installer could not be started: {error}": "Die Prüfung der Setup-Datei konnte nicht gestartet werden: {error}",
   "The integrity of the installed media components could not be verified; the app downloads them again": "Die Integrität der installierten Medienkomponenten konnte nicht geprüft werden; die App lädt sie erneut herunter",
   "The job ID is invalid": "Die Auftrags-ID ist ungültig",
   "The job failed; retry from the row menu or open the error details.": "Der Auftrag ist fehlgeschlagen; wiederholen Sie ihn über das Zeilenmenü oder öffnen Sie die Fehlerdetails.",

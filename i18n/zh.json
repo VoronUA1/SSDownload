@@ -1117,6 +1117,8 @@
   "The install helper could not be started": "无法启动安装助手",
   "The installation could not be started: {e:#}": "无法启动安装：{e:#}",
   "The installation could not be started: {error:#}{moved}": "无法启动安装：{error:#}{moved}",
+  "The check of the installer did not finish in time": "安装程序的校验未能及时完成",
+  "The check of the installer could not be started: {error}": "无法开始校验安装程序：{error}",
   "The integrity of the installed media components could not be verified; the app downloads them again": "无法验证已安装媒体组件的完整性；应用将重新下载它们",
   "The job ID is invalid": "任务 ID 无效",
   "The job failed; retry from the row menu or open the error details.": "任务失败；从行菜单重试或打开错误详情。",

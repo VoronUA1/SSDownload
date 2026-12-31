@@ -661,6 +661,12 @@ fn process_pipe_client(app: &App, pipe: windows_sys::Win32::Foundation::HANDLE) 
             message: unsupported_version(request.version),
             snapshot: None,
         },
+        // An app that exits answers nobody, so another start waits for its end and then starts
+        // normally. A request to quit still counts until the process is gone: it takes back the
+        // update this exit would install.
+        Ok(request) if app.quit_requested() && !matches!(request.action, Some(Action::Quit)) => {
+            bail!("the application is exiting")
+        }
         Ok(request) => match request.action {
             Some(mut action) => {
                 // Whoever read the settings over this pipe got them without the passwords.
@@ -821,9 +827,6 @@ pub fn start(app: App) -> Result<()> {
                 let pipe = pipe;
                 let mut last_failure_log: Option<Instant> = None;
                 loop {
-                    if app.quit_requested() {
-                        break;
-                    }
                     // Waiting for a client blocks in the kernel instead of polling; the
                     // connected exchange then switches to non-blocking reads so a silent
                     // client is bounded by `PIPE_IO_TIMEOUT`.
@@ -862,12 +865,6 @@ pub fn start(app: App) -> Result<()> {
                     };
                     if !connected {
                         continue;
-                    }
-                    if app.quit_requested() {
-                        unsafe {
-                            DisconnectNamedPipe(pipe.0);
-                        }
-                        break;
                     }
                     set_pipe_wait_mode(pipe.0, false);
                     if process_pipe_client(&app, pipe.0).is_ok() {

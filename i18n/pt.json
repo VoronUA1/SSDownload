@@ -1034,6 +1034,8 @@
   "The install helper could not be started": "Não foi possível iniciar o auxiliar de instalação",
   "The installation could not be started: {e:#}": "Não foi possível iniciar a instalação: {e:#}",
   "The installation could not be started: {error:#}{moved}": "Não foi possível iniciar a instalação: {error:#}{moved}",
+  "The check of the installer did not finish in time": "A verificação do instalador não terminou a tempo",
+  "The check of the installer could not be started: {error}": "Não foi possível iniciar a verificação do instalador: {error}",
   "The integrity of the installed media components could not be verified; the app downloads them again": "Não foi possível verificar a integridade dos componentes de mídia instalados; o aplicativo os baixa novamente",
   "The job ID is invalid": "O ID da tarefa é inválido",
   "The job failed; retry from the row menu or open the error details.": "A tarefa falhou; tente novamente pelo menu da linha ou abra os detalhes do erro.",

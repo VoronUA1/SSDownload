@@ -1117,6 +1117,8 @@
   "The install helper could not be started": "Asistentul de instalare nu a putut fi pornit",
   "The installation could not be started: {e:#}": "Instalarea nu a putut fi pornită: {e:#}",
   "The installation could not be started: {error:#}{moved}": "Instalarea nu a putut fi pornită: {error:#}{moved}",
+  "The check of the installer did not finish in time": "Verificarea programului de instalare nu s-a încheiat la timp",
+  "The check of the installer could not be started: {error}": "Verificarea programului de instalare nu a putut fi pornită: {error}",
   "The integrity of the installed media components could not be verified; the app downloads them again": "Integritatea componentelor media instalate nu a putut fi verificată; aplicația le descarcă din nou",
   "The job ID is invalid": "ID-ul activității este invalid",
   "The job failed; retry from the row menu or open the error details.": "Activitatea a eșuat; reîncercați din meniul rândului sau deschideți detaliile erorii.",

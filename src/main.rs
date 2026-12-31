@@ -390,14 +390,30 @@ fn run(args: &[String]) -> Result<()> {
         }
     }
     let _instance = instance;
-    log_panics(paths.base_dir.join("logs"));
-    let app = App::open(paths)?;
-    bridge::start_or_warn(&app);
-    bridge::repair_registration(&app);
-    let result = gui::run(app.clone(), has(args, "--background"));
-    app.shutdown();
-    update::install_on_exit(&app);
-    result
+    let background = has(args, "--background");
+    unless_updating(paths, background, |paths| {
+        log_panics(paths.base_dir.join("logs"));
+        let app = App::open(paths)?;
+        bridge::start_or_warn(&app);
+        bridge::repair_registration(&app);
+        let result = gui::run(app.clone(), background);
+        app.shutdown();
+        update::install_on_exit(&app);
+        result
+    })
+}
+
+/// Runs the app with `start`, unless an update is being installed: the install helper opens the
+/// app then, once Setup has replaced its files.
+fn unless_updating(
+    paths: AppPaths,
+    background: bool,
+    start: impl FnOnce(AppPaths) -> Result<()>,
+) -> Result<()> {
+    if update::joins_install(&paths, background) {
+        return Ok(());
+    }
+    start(paths)
 }
 
 /// The profile directory this invocation addresses: the native host uses the profile its
@@ -2028,6 +2044,36 @@ mod tests {
             let action = parse_action(&argv(call)).unwrap().unwrap();
             assert_eq!(needs_running_app(&action), needs, "{call:?}");
         }
+    }
+
+    #[test]
+    fn a_start_leaves_the_app_to_an_install_helper_that_runs() {
+        use windows_sys::Win32::Foundation::FILETIME;
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+        let mut times = [FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        }; 4];
+        let [created, ended, kernel, user] = &mut times;
+        assert_ne!(
+            unsafe { GetProcessTimes(GetCurrentProcess(), created, ended, kernel, user) },
+            0
+        );
+        let created = u64::from(created.dwLowDateTime) | (u64::from(created.dwHighDateTime) << 32);
+        let folder = scratch_folder();
+        // This process stands for the helper; the other record is that of one that has ended.
+        for (created, starts) in [(created, false), (created + 1, true)] {
+            let record = format!("{} {created}\n", std::process::id());
+            std::fs::write(folder.join("update-helper.txt"), record).unwrap();
+            let mut started = false;
+            unless_updating(AppPaths::new(folder.clone()).unwrap(), false, |_| {
+                started = true;
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(started, starts);
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

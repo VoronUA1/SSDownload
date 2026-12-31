@@ -1034,6 +1034,8 @@
   "The install helper could not be started": "Не вдалося запустити допоміжну програму встановлення",
   "The installation could not be started: {e:#}": "Не вдалося почати встановлення: {e:#}",
   "The installation could not be started: {error:#}{moved}": "Не вдалося почати встановлення: {error:#}{moved}",
+  "The check of the installer did not finish in time": "Перевірка інсталятора не завершилася вчасно",
+  "The check of the installer could not be started: {error}": "Не вдалося розпочати перевірку інсталятора: {error}",
   "The integrity of the installed media components could not be verified; the app downloads them again": "Не вдалося перевірити цілісність установлених медіакомпонентів; додаток завантажує їх знову",
   "The job ID is invalid": "Ідентифікатор завдання недійсний",
   "The job failed; retry from the row menu or open the error details.": "Завдання не виконано; повторіть спробу з меню рядка або відкрийте подробиці помилки.",

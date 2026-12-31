@@ -904,6 +904,7 @@ static AR: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "تحديد المرشحين فارغ أو يحتوي على عناصر مكرّرة."),
     ("The card window class could not be registered", "تعذّر تسجيل فئة نافذة البطاقة"),
     ("The change of folder was stopped; the files stayed in place", "أُوقف تغيير المجلد؛ وبقيت الملفات في مكانها"),
+    ("The check of the installer did not finish in time", "لم ينتهِ فحص ملف التثبيت في الوقت المحدد"),
     ("The child process stderr could not be captured", "تعذّر التقاط stderr للعملية الفرعية"),
     ("The child process stdout could not be captured", "تعذّر التقاط stdout للعملية الفرعية"),
     ("The chunk encoding is not valid", "ترميز الجزء غير صالح"),
@@ -2480,6 +2481,7 @@ static ES: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "La selección de candidatos está vacía o contiene duplicados."),
     ("The card window class could not be registered", "No se pudo registrar la clase de la ventana de tarjeta"),
     ("The change of folder was stopped; the files stayed in place", "Se detuvo el cambio de carpeta; los archivos siguen en su sitio"),
+    ("The check of the installer did not finish in time", "La comprobación del instalador no terminó a tiempo"),
     ("The child process stderr could not be captured", "No se pudo capturar el stderr del proceso secundario"),
     ("The child process stdout could not be captured", "No se pudo capturar el stdout del proceso secundario"),
     ("The chunk encoding is not valid", "La codificación del fragmento no es válida"),
@@ -4056,6 +4058,7 @@ static PT: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "A seleção de candidatos está vazia ou contém duplicatas."),
     ("The card window class could not be registered", "Não foi possível registrar a classe da janela de cartão"),
     ("The change of folder was stopped; the files stayed in place", "A mudança de pasta foi interrompida; os arquivos continuam no lugar"),
+    ("The check of the installer did not finish in time", "A verificação do instalador não terminou a tempo"),
     ("The child process stderr could not be captured", "Não foi possível capturar o stderr do processo filho"),
     ("The child process stdout could not be captured", "Não foi possível capturar o stdout do processo filho"),
     ("The chunk encoding is not valid", "A codificação do bloco não é válida"),
@@ -5632,6 +5635,7 @@ static FR: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "La sélection de candidats est vide ou contient des doublons."),
     ("The card window class could not be registered", "La classe de la fenêtre de carte n'a pas pu être enregistrée"),
     ("The change of folder was stopped; the files stayed in place", "Le changement de dossier a été arrêté ; les fichiers sont restés en place"),
+    ("The check of the installer did not finish in time", "La vérification du programme d'installation ne s'est pas terminée à temps"),
     ("The child process stderr could not be captured", "Impossible de capturer stderr du processus enfant"),
     ("The child process stdout could not be captured", "Impossible de capturer stdout du processus enfant"),
     ("The chunk encoding is not valid", "Le codage des blocs n'est pas valide"),
@@ -7208,6 +7212,7 @@ static DE: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "Die Kandidatenauswahl ist leer oder enthält Duplikate."),
     ("The card window class could not be registered", "Die Fensterklasse für Karten konnte nicht registriert werden"),
     ("The change of folder was stopped; the files stayed in place", "Der Ordnerwechsel wurde gestoppt; die Dateien blieben an ihrem Ort"),
+    ("The check of the installer did not finish in time", "Die Prüfung der Setup-Datei wurde nicht rechtzeitig fertig"),
     ("The child process stderr could not be captured", "Die stderr-Ausgabe des Unterprozesses konnte nicht erfasst werden"),
     ("The child process stdout could not be captured", "Die stdout-Ausgabe des Unterprozesses konnte nicht erfasst werden"),
     ("The chunk encoding is not valid", "Die Kodierung des Datenblocks ist ungültig"),
@@ -8784,6 +8789,7 @@ static ID: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "Pilihan kandidat kosong atau berisi duplikat."),
     ("The card window class could not be registered", "Kelas jendela kartu tidak dapat didaftarkan"),
     ("The change of folder was stopped; the files stayed in place", "Perubahan folder dihentikan; file tetap di tempatnya"),
+    ("The check of the installer did not finish in time", "Pemeriksaan penginstal tidak selesai tepat waktu"),
     ("The child process stderr could not be captured", "stderr proses anak tidak dapat ditangkap"),
     ("The child process stdout could not be captured", "stdout proses anak tidak dapat ditangkap"),
     ("The chunk encoding is not valid", "Pengodean potongan tidak valid"),
@@ -10360,6 +10366,7 @@ static RO: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "Selecția de candidați este goală sau conține duplicate."),
     ("The card window class could not be registered", "Clasa ferestrei cardului nu a putut fi înregistrată"),
     ("The change of folder was stopped; the files stayed in place", "Schimbarea dosarului a fost oprită; fișierele au rămas la locul lor"),
+    ("The check of the installer did not finish in time", "Verificarea programului de instalare nu s-a încheiat la timp"),
     ("The child process stderr could not be captured", "Ieșirea de eroare a procesului copil nu a putut fi capturată"),
     ("The child process stdout could not be captured", "Ieșirea standard a procesului copil nu a putut fi capturată"),
     ("The chunk encoding is not valid", "Codificarea fragmentului nu este validă"),
@@ -11936,6 +11943,7 @@ static ZH: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "候选项选择为空或包含重复项。"),
     ("The card window class could not be registered", "无法注册卡片窗口类"),
     ("The change of folder was stopped; the files stayed in place", "更改文件夹已停止；文件保留在原位置"),
+    ("The check of the installer did not finish in time", "安装程序的校验未能及时完成"),
     ("The child process stderr could not be captured", "无法捕获子进程标准错误"),
     ("The child process stdout could not be captured", "无法捕获子进程标准输出"),
     ("The chunk encoding is not valid", "数据块编码无效"),
@@ -13512,6 +13520,7 @@ static PL: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "Wybór pozycji jest pusty lub zawiera duplikaty."),
     ("The card window class could not be registered", "Nie udało się zarejestrować klasy okna karty"),
     ("The change of folder was stopped; the files stayed in place", "Zmianę folderu zatrzymano; pliki pozostały na miejscu"),
+    ("The check of the installer did not finish in time", "Sprawdzanie instalatora nie zakończyło się na czas"),
     ("The child process stderr could not be captured", "Nie udało się przechwycić stderr procesu potomnego"),
     ("The child process stdout could not be captured", "Nie udało się przechwycić stdout procesu potomnego"),
     ("The chunk encoding is not valid", "Kodowanie fragmentów (chunk) jest nieprawidłowe"),
@@ -15088,6 +15097,7 @@ static UK: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "Вибір кандидатів порожній або містить повтори."),
     ("The card window class could not be registered", "Не вдалося зареєструвати клас вікна картки"),
     ("The change of folder was stopped; the files stayed in place", "Зміну папки зупинено; файли залишилися на місці"),
+    ("The check of the installer did not finish in time", "Перевірка інсталятора не завершилася вчасно"),
     ("The child process stderr could not be captured", "Не вдалося перехопити stderr дочірнього процесу"),
     ("The child process stdout could not be captured", "Не вдалося перехопити stdout дочірнього процесу"),
     ("The chunk encoding is not valid", "Кодування блока недійсне"),
@@ -16211,6 +16221,9 @@ macro_rules! __ui_template_ar {
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "أُغلق مرسِل النقل عبر المتصفح؛ يتم الاحتفاظ بـ {newly_orphaned} من أذونات الشبكة بأمان حتى يتم تأكيد طلب Chrome"
     };
+    ("The check of the installer could not be started: {error}") => {
+        "تعذّر بدء فحص ملف التثبيت: {error}"
+    };
     ("The closed browser transfer could not be paused: {error}") => {
         "تعذّر إيقاف النقل المغلق عبر المتصفح مؤقتًا: {error}"
     };
@@ -17193,6 +17206,9 @@ macro_rules! __ui_template_es {
     };
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "El emisor de la transferencia desde el navegador se cerró; {newly_orphaned} permisos de red se conservan de forma segura hasta que se confirme la solicitud de Chrome"
+    };
+    ("The check of the installer could not be started: {error}") => {
+        "No se pudo iniciar la comprobación del instalador: {error}"
     };
     ("The closed browser transfer could not be paused: {error}") => {
         "No se pudo pausar la transferencia desde el navegador que se cerró: {error}"
@@ -18177,6 +18193,9 @@ macro_rules! __ui_template_pt {
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "O remetente da transferência do navegador foi encerrado; {newly_orphaned} permissões de rede são mantidas com segurança até a confirmação da solicitação do Chrome"
     };
+    ("The check of the installer could not be started: {error}") => {
+        "Não foi possível iniciar a verificação do instalador: {error}"
+    };
     ("The closed browser transfer could not be paused: {error}") => {
         "Não foi possível pausar a transferência do navegador encerrada: {error}"
     };
@@ -19159,6 +19178,9 @@ macro_rules! __ui_template_fr {
     };
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "L'émetteur du transfert par le navigateur s'est arrêté ; {newly_orphaned} autorisations réseau sont conservées en sécurité jusqu'à la confirmation de la requête Chrome"
+    };
+    ("The check of the installer could not be started: {error}") => {
+        "La vérification du programme d'installation n'a pas pu être lancée : {error}"
     };
     ("The closed browser transfer could not be paused: {error}") => {
         "Le transfert par le navigateur fermé n'a pas pu être mis en pause : {error}"
@@ -20143,6 +20165,9 @@ macro_rules! __ui_template_de {
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "Der Sender der Browser-Übertragung wurde beendet; {newly_orphaned} Netzwerkerlaubnisse werden sicher aufbewahrt, bis die Chrome-Anfrage bestätigt ist"
     };
+    ("The check of the installer could not be started: {error}") => {
+        "Die Prüfung der Setup-Datei konnte nicht gestartet werden: {error}"
+    };
     ("The closed browser transfer could not be paused: {error}") => {
         "Die geschlossene Browser-Übertragung konnte nicht pausiert werden: {error}"
     };
@@ -21125,6 +21150,9 @@ macro_rules! __ui_template_id {
     };
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "Pengirim transfer browser keluar; {newly_orphaned} izin jaringan disimpan dengan aman hingga permintaan Chrome dikonfirmasi"
+    };
+    ("The check of the installer could not be started: {error}") => {
+        "Pemeriksaan penginstal tidak dapat dimulai: {error}"
     };
     ("The closed browser transfer could not be paused: {error}") => {
         "Transfer browser yang ditutup tidak dapat dijeda: {error}"
@@ -22109,6 +22137,9 @@ macro_rules! __ui_template_ro {
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "Expeditorul transferului din browser s-a închis; {newly_orphaned} permise de rețea sunt păstrate în siguranță până la confirmarea cererii Chrome"
     };
+    ("The check of the installer could not be started: {error}") => {
+        "Verificarea programului de instalare nu a putut fi pornită: {error}"
+    };
     ("The closed browser transfer could not be paused: {error}") => {
         "Transferul din browser închis nu a putut fi pus pe pauză: {error}"
     };
@@ -23091,6 +23122,9 @@ macro_rules! __ui_template_zh {
     };
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "浏览器传输发送方已退出；在 Chrome 请求确认前，{newly_orphaned} 个网络许可将被安全保留"
+    };
+    ("The check of the installer could not be started: {error}") => {
+        "无法开始校验安装程序：{error}"
     };
     ("The closed browser transfer could not be paused: {error}") => {
         "已关闭的浏览器传输无法暂停：{error}"
@@ -24075,6 +24109,9 @@ macro_rules! __ui_template_pl {
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "Nadawca transferu przez przeglądarkę zakończył działanie; zezwolenia sieciowe bezpiecznie zachowane do potwierdzenia żądania Chrome: {newly_orphaned}"
     };
+    ("The check of the installer could not be started: {error}") => {
+        "Nie można rozpocząć sprawdzania instalatora: {error}"
+    };
     ("The closed browser transfer could not be paused: {error}") => {
         "Nie udało się wstrzymać zamkniętego transferu przez przeglądarkę: {error}"
     };
@@ -25057,6 +25094,9 @@ macro_rules! __ui_template_uk {
     };
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "Відправник передачі через браузер завершив роботу; мережеві дозволи, які безпечно утримуються, доки запит Chrome не буде підтверджено: {newly_orphaned}"
+    };
+    ("The check of the installer could not be started: {error}") => {
+        "Не вдалося розпочати перевірку інсталятора: {error}"
     };
     ("The closed browser transfer could not be paused: {error}") => {
         "Не вдалося призупинити закриту передачу через браузер: {error}"

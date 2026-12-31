@@ -27,8 +27,14 @@ use std::{
     time::Duration,
 };
 use windows_sys::Win32::{
-    Foundation::{FILETIME, HANDLE},
-    System::{SystemInformation::GetSystemTimeAsFileTime, Threading::GetCurrentProcess},
+    Foundation::{CloseHandle, ERROR_SHARING_VIOLATION, FILETIME, HANDLE, WAIT_TIMEOUT},
+    System::{
+        SystemInformation::GetSystemTimeAsFileTime,
+        Threading::{
+            GetCurrentProcess, OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION,
+            PROCESS_SYNCHRONIZE,
+        },
+    },
     UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN},
 };
 
@@ -109,7 +115,7 @@ pub(crate) struct StagedUpdate {
 ///
 /// Whatever ends the process in another stage installs nothing, a crash included: the helper
 /// starts only on the way to `Started`. A Setup left behind is moved away by the next start,
-/// which offers the update again (`interrupted_update`).
+/// and the next automatic check offers the update again.
 #[derive(Default)]
 enum Stage {
     #[default]
@@ -744,30 +750,6 @@ fn staged_setups(paths: &AppPaths) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
-/// The version of a staged Setup that a previous run did not get to install: it is newer than this
-/// build, and no helper reports a failed installation. Asked before `reconcile_update_staging`
-/// moves the Setup away.
-pub(crate) fn interrupted_update(paths: &AppPaths) -> Option<String> {
-    if paths.base_dir.join(INSTALL_FAILURE_MARKER).exists() {
-        return None;
-    }
-    staged_setups(paths)
-        .into_iter()
-        .map(|(version, _)| version)
-        .find(|version| is_newer(env!("CARGO_PKG_VERSION"), version))
-}
-
-/// Has the next automatic check offer the interrupted update to `version` again: it neither waits
-/// for its day nor for a version that the user skipped before picking Install.
-pub(crate) fn offer_again(app: &crate::app::App, version: &str) {
-    let mut settings = app.snapshot().settings;
-    settings.last_update_check = 0;
-    if settings.skipped_update_version.as_deref() == Some(version) {
-        settings.skipped_update_version = None;
-    }
-    save_settings(app, settings, "The update check time could not be reset");
-}
-
 /// Moves staged Setup downloads into a timestamped quarantine folder.
 ///
 /// The installer helper must keep reading the staged Setup until the silent
@@ -776,7 +758,8 @@ pub(crate) fn offer_again(app: &crate::app::App, version: &str) {
 /// (successful install, crashed helper) is relocated here and reported.
 pub(crate) fn reconcile_update_staging(paths: &AppPaths) -> Result<Option<PathBuf>> {
     let leftovers = staged_setups(paths);
-    if leftovers.is_empty() {
+    // A helper that outlasts the wait of a start (`joins_install`) still uses its Setup.
+    if leftovers.is_empty() || helper_runs(paths) {
         return Ok(None);
     }
     let folder = create_quarantine_folder(paths)?;
@@ -1105,11 +1088,8 @@ impl WatchedStart {
         // A marker that is there tells why Setup failed, which came first. When there can be none,
         // the helper reports the error code.
         if let Ok(mut marker) = fs::File::create_new(&self.marker) {
-            let failure = serde_json::json!({
-                "version": env!("CARGO_PKG_VERSION"),
-                "reason": reason,
-            });
-            let _ = marker.write_all(failure.to_string().as_bytes());
+            let failure = failure_text(env!("CARGO_PKG_VERSION"), reason);
+            let _ = marker.write_all(failure.as_bytes());
         }
         true
     }
@@ -1133,6 +1113,118 @@ fn age_of(process: HANDLE) -> Option<Duration> {
     Some(Duration::from_micros(now.checked_sub(created)? / 10))
 }
 
+/// Name of the record in the profile that tells a start of the app of the install helper: its
+/// process ID and creation time in the first line, then a line for each start that left its wish.
+/// It is empty once the helper has read it.
+const HELPER_RECORD: &str = "update-helper.txt";
+
+/// How long after its creation a helper keeps the app from starting. Setup takes well under a
+/// minute; one that hangs must not lock the user out.
+const INSTALL_LIMIT: Duration = Duration::from_secs(5 * 60);
+
+/// Opens the helper's record for this process alone; `None` when there is none. The helper holds
+/// it only while it reads it, so whoever still cannot open it after a second goes on without it.
+fn open_helper_record(paths: &AppPaths) -> Option<fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let path = paths.base_dir.join(HELPER_RECORD);
+    for _ in 0..20 {
+        let opened = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(&path);
+        match opened {
+            Ok(file) => return Some(file),
+            Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32) => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+/// Notes the helper that waits for this process to end.
+fn record_helper(paths: &AppPaths, helper: &Child) -> Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    let created = crate::bridge::process_started_at(helper.as_raw_handle())?;
+    fs::write(
+        paths.base_dir.join(HELPER_RECORD),
+        format!("{} {created}\n", helper.id()),
+    )?;
+    Ok(())
+}
+
+/// The age of the helper that `record` names; `None` when it has ended, however it did.
+fn helper_age(record: &str) -> Option<Duration> {
+    let (pid, created) = record.lines().next()?.split_once(' ')?;
+    let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
+    let process = unsafe { OpenProcess(access, 0, pid.parse().ok()?) };
+    if process.is_null() {
+        return None;
+    }
+    // Windows gives the ID of a process that has ended to another one.
+    let runs = crate::bridge::process_started_at(process).ok() == created.parse().ok()
+        && unsafe { WaitForSingleObject(process, 0) } == WAIT_TIMEOUT;
+    let age = runs.then(|| age_of(process)).flatten();
+    unsafe { CloseHandle(process) };
+    age
+}
+
+/// Whether an install helper waits or runs for this profile. Its staged Setup is in use then.
+pub(crate) fn helper_runs(paths: &AppPaths) -> bool {
+    let mut text = String::new();
+    open_helper_record(paths).is_some_and(|mut record| {
+        record.read_to_string(&mut text).is_ok() && helper_age(&text).is_some()
+    })
+}
+
+/// Whether a start of the app leaves it to a running install helper to open the app, in the tray
+/// for a start in the `background`. The start has to end then: Setup replaces its program, and
+/// closes every app that runs. A helper that has ended, or that takes longer than an installation
+/// can, does not hold the start.
+pub fn joins_install(paths: &AppPaths, background: bool) -> bool {
+    joins_install_within(paths, background, INSTALL_LIMIT)
+}
+
+fn joins_install_within(paths: &AppPaths, background: bool, limit: Duration) -> bool {
+    let Some(mut record) = open_helper_record(paths) else {
+        return false;
+    };
+    let mut text = String::new();
+    if record.read_to_string(&mut text).is_err() {
+        return false;
+    }
+    let Some(age) = helper_age(&text) else {
+        return false;
+    };
+    // Also for a start that goes on: a Setup that still ends closes that app too.
+    let wish: &[u8] = if background {
+        b"background\n"
+    } else {
+        b"window\n"
+    };
+    record.write_all(wish).is_ok() && age < limit
+}
+
+/// What the install helper is told.
+struct InstallJob<'a> {
+    /// The process to wait for.
+    pid: u32,
+    setup: &'a Path,
+    /// The program Setup replaces, and what opens it with its window.
+    target: &'a Path,
+    arguments: &'a str,
+    /// Whether the app is opened in the tray.
+    hidden: bool,
+    sha256: &'a str,
+    marker: &'a Path,
+    record: &'a Path,
+    version: &'a str,
+    /// Whether the app is opened after a successful installation.
+    reopen: bool,
+}
+
 /// The PowerShell the detached helper runs. It waits for this exact PID, keeps a copy of the
 /// program, verifies and runs the staged Setup with `/S`, and in every outcome opens the
 /// application again with `arguments`: a failed or timed-out installation leaves a marker file
@@ -1144,19 +1236,12 @@ fn age_of(process: HANDLE) -> Option<Duration> {
 ///
 /// Without `reopen` (the user has exited the application) a successful installation leaves it
 /// closed: the helper only asks the new program for its version, and a program that cannot answer
-/// is handled as one that failed its start. When the user has opened the application again before
-/// Setup, which closes it, it is opened again too.
-#[allow(clippy::too_many_arguments)]
-fn install_helper_script(
-    pid: u32,
-    setup: &Path,
-    target: &Path,
-    arguments: &str,
-    expected_sha256: &str,
-    marker: &Path,
-    version: &str,
-    reopen: bool,
-) -> String {
+/// is handled as one that failed its start.
+///
+/// A start of the application meanwhile leaves its wish in `record` and ends (`joins_install`).
+/// Once Setup has ended, the helper reads the wishes and empties the record in one step: a start
+/// either gets its wish in before that, or finds no helper to leave it to.
+fn install_helper_script(job: &InstallJob) -> String {
     // PowerShell also ends a single-quoted string at the typographic quotes U+2018-U+201B (a
     // user name such as "Ali’nin" has one); doubling any of them keeps it as text.
     let quoted = |value: &str| {
@@ -1173,6 +1258,7 @@ fn install_helper_script(
         text.push('\'');
         text
     };
+    let flag = |value: bool| if value { "$true" } else { "$false" };
     // Keep the verified file open without write/delete sharing through installation.
     // A second path-based hash check alone would leave another replacement race.
     format!(
@@ -1183,6 +1269,7 @@ fn install_helper_script(
            try {{ [IO.File]::WriteAllText({marker},(ConvertTo-Json -Compress @{{version={version}; reason=$failure}}),(New-Object Text.UTF8Encoding $false)) }} catch {{ }} \
          }}; \
          $reopen={reopen}; \
+         $hidden={hidden}; \
          $open={{ param($words) Start-Process -FilePath {target} -ArgumentList $words -PassThru }}; \
          try {{ \
            $running=Get-Process -Id {pid} -ErrorAction SilentlyContinue; \
@@ -1194,19 +1281,28 @@ fn install_helper_script(
              try {{ $hash=[BitConverter]::ToString($hasher.ComputeHash($file)).Replace('-','') }} \
              finally {{ $hasher.Dispose() }}; \
              if ($hash -ne {sha}) {{ throw 'Setup SHA-256 verification failed; installation was not started.' }}; \
-             if (-not $reopen) {{ \
-               $name=[IO.Path]::GetFileNameWithoutExtension({target}); \
-               $reopen=[bool](Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq {target} }}) \
-             }}; \
              $installer=Start-Process -FilePath {setup} -ArgumentList '/S' -Wait -PassThru; \
              if ($installer.ExitCode -ne 0) {{ throw \"Setup exited with code $($installer.ExitCode)\" }} \
            }} finally {{ if ($file) {{ $file.Dispose() }} }} \
          }} catch {{ $failure=$_.Exception.Message }}; \
          if ($failure) {{ & $report }}; \
+         $asked=''; \
+         for ($attempt=1; $attempt -le 40 -and (Test-Path -LiteralPath {record}); $attempt++) {{ \
+           try {{ \
+             $log=[IO.File]::Open({record},[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None); \
+             try {{ $asked=(New-Object IO.StreamReader $log).ReadToEnd(); $log.SetLength(0) }} \
+             finally {{ $log.Dispose() }}; \
+             break \
+           }} catch {{ $asked='window'; Start-Sleep -Milliseconds 50 }} \
+         }}; \
+         if ($asked -match 'window') {{ $reopen=$true; $hidden=$false }} \
+         elseif (-not $reopen -and $asked -match 'background') {{ $reopen=$true; $hidden=$true }}; \
+         $arguments={arguments}; \
+         if ($hidden) {{ $arguments='--background '+$arguments }}; \
          try {{ \
            $env:{watched_start}={marker}; \
            $words='--version'; \
-           if ($failure -or $reopen) {{ $words={arguments} }}; \
+           if ($failure -or $reopen) {{ $words=$arguments }}; \
            $started=& $open $words; \
            if ($started.WaitForExit({watched}) -and $started.ExitCode -ne 0) {{ \
              throw \"The program ended with code $($started.ExitCode) right after its start\" \
@@ -1220,18 +1316,26 @@ fn install_helper_script(
              }} \
            }}; \
            $env:{watched_start}=$null; \
-           $null=& $open {arguments} \
+           $null=& $open $arguments \
          }}",
-        reopen = if reopen { "$true" } else { "$false" },
+        pid = job.pid,
+        reopen = flag(job.reopen),
+        hidden = flag(job.hidden),
         watched = START_WATCH.as_millis(),
         watched_start = WATCHED_START,
-        setup = quoted(&setup.display().to_string()),
-        target = quoted(&target.display().to_string()),
-        previous = quoted(&setup.with_file_name(PREVIOUS_PROGRAM).display().to_string()),
-        arguments = quoted(arguments),
-        sha = quoted(expected_sha256),
-        marker = quoted(&marker.display().to_string()),
-        version = quoted(version),
+        setup = quoted(&job.setup.display().to_string()),
+        target = quoted(&job.target.display().to_string()),
+        previous = quoted(
+            &job.setup
+                .with_file_name(PREVIOUS_PROGRAM)
+                .display()
+                .to_string()
+        ),
+        arguments = quoted(job.arguments),
+        sha = quoted(job.sha256),
+        marker = quoted(&job.marker.display().to_string()),
+        record = quoted(&job.record.display().to_string()),
+        version = quoted(job.version),
     )
 }
 
@@ -1262,39 +1366,68 @@ fn helper_command(script: &str) -> std::process::Command {
 
 /// Launches the detached install helper. It waits for this process to exit and runs the
 /// staged Setup with `/S`. With `reopen` it then opens the application again with the same
-/// profile, in the tray when its window was `hidden`; without it, only after a failure. The
-/// installer cannot replace a running `ssdownload.exe`, and its own `--quit` call plus a fixed
-/// sleep is not a reliable barrier, so the helper waits for this exact PID.
+/// profile, in the tray when its window was `hidden`; without it, only after a failure or for a
+/// start that came meanwhile. The installer cannot replace a running `ssdownload.exe`, and its own
+/// `--quit` call plus a fixed sleep is not a reliable barrier, so the helper waits for this exact
+/// PID.
 fn launch_install_helper(
     paths: &AppPaths,
     staged: &StagedUpdate,
     hidden: bool,
     reopen: bool,
 ) -> Result<Child> {
+    spawn_helper(
+        paths,
+        &InstallJob {
+            pid: std::process::id(),
+            setup: &staged.setup,
+            target: &current_exe_dir()?.join("ssdownload.exe"),
+            arguments: &crate::install::launch_arguments(paths, false),
+            hidden,
+            sha256: &staged.manifest.sha256,
+            marker: &paths.base_dir.join(INSTALL_FAILURE_MARKER),
+            record: &paths.base_dir.join(HELPER_RECORD),
+            version: &staged.manifest.version,
+            reopen,
+        },
+    )
+}
+
+/// Starts the helper and notes it for a start that comes before it is done.
+fn spawn_helper(paths: &AppPaths, job: &InstallJob) -> Result<Child> {
     use std::os::windows::process::CommandExt;
-    let script = install_helper_script(
-        std::process::id(),
-        &staged.setup,
-        &current_exe_dir()?.join("ssdownload.exe"),
-        &crate::install::launch_arguments(paths, hidden),
-        &staged.manifest.sha256,
-        &paths.base_dir.join(INSTALL_FAILURE_MARKER),
-        &staged.manifest.version,
-        reopen,
-    );
-    helper_command(&script)
+    // The failure of an earlier update says nothing about this one.
+    if job.marker.exists() {
+        if let Err(error) = quarantine_file(paths, job.marker) {
+            crate::logging::record(
+                crate::logging::Event::warn("update.failure_marker").detail(format!("{error:#}")),
+            );
+        }
+    }
+    let failed = |error: String| {
+        crate::error_codes::coded(
+            crate::error_codes::UPD_004,
+            crate::i18n::ui_format!(
+                "Kurulum yardımcısı başlatılamadı: {error}",
+                "The setup helper could not be started: {error}",
+                error = error
+            ),
+        )
+    };
+    let mut helper = helper_command(&install_helper_script(job))
         .creation_flags(0x08000000) // CREATE_NO_WINDOW
         .spawn()
-        .map_err(|error| {
-            crate::error_codes::coded(
-                crate::error_codes::UPD_004,
-                crate::i18n::ui_format!(
-                    "Kurulum yardımcısı başlatılamadı: {error}",
-                    "The setup helper could not be started: {error}",
-                    error = error
-                ),
-            )
-        })
+        .map_err(|error| failed(error.to_string()))?;
+    if let Err(error) = record_helper(paths, &helper) {
+        end_helper(&mut helper);
+        return Err(failed(format!("{error:#}")));
+    }
+    Ok(helper)
+}
+
+/// The marker of an installation of `version` that failed, as the helper writes it too.
+fn failure_text(version: &str, reason: &str) -> String {
+    serde_json::json!({ "version": version, "reason": reason }).to_string()
 }
 
 #[derive(Deserialize)]
@@ -1305,9 +1438,13 @@ struct InstallFailure {
     reason: String,
 }
 
-/// Text for a silent installation that did not complete, read from the helper's marker.
+/// Text for a silent installation that did not complete, read from its marker.
 /// The marker moves into a quarantine folder (NO-DELETE policy), so it is reported once.
 fn take_install_failure(paths: &AppPaths) -> Option<String> {
+    /// Whether this process has reported a marker that it could not move away.
+    static TOLD: Mutex<bool> = Mutex::new(false);
+    // One at a time: the window and a start that hands over can ask at once.
+    let mut told = TOLD.lock().unwrap_or_else(|error| error.into_inner());
     let marker = paths.base_dir.join(INSTALL_FAILURE_MARKER);
     let bytes = fs::read(&marker).ok()?;
     let text = String::from_utf8_lossy(&bytes);
@@ -1320,6 +1457,9 @@ fn take_install_failure(paths: &AppPaths) -> Option<String> {
         crate::logging::record(
             crate::logging::Event::warn("update.failure_marker").detail(format!("{error:#}")),
         );
+        if std::mem::replace(&mut *told, true) {
+            return None;
+        }
     }
     let version = if failure.version.is_empty() {
         String::new()
@@ -1334,7 +1474,9 @@ fn take_install_failure(paths: &AppPaths) -> Option<String> {
     Some(crate::i18n::ui_format!("SSDownload{version} güncellemesi kurulamadı; mevcut sürüm kullanımda kalıyor.\n\nNeden: {reason}\n\nGüncellemeyi Yardım menüsünden yeniden deneyebilirsiniz.", "The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.", reason = reason, version = version))
 }
 
-/// Reports a failed silent installation from the previous run, if the helper left a marker.
+/// Reports a failed installation, if the helper or the exit of the previous run left a marker. Asked
+/// by the start of the window and whenever another start hands over to this app: that can be the
+/// helper's, which opens the app to have it report.
 pub(crate) fn report_install_failure(paths: &AppPaths) {
     let Some(message) = take_install_failure(paths) else {
         return;
@@ -1345,11 +1487,14 @@ pub(crate) fn report_install_failure(paths: &AppPaths) {
     let spawned = std::thread::Builder::new()
         .name("update-failure-report".into())
         .spawn(move || {
-            crate::gui::report_update_outcome(&UpdateOutcome {
-                success: false,
+            let outcome = UpdateOutcome {
                 message,
                 ..UpdateOutcome::default()
-            });
+            };
+            #[cfg(test)]
+            tests::told(outcome.message);
+            #[cfg(not(test))]
+            crate::gui::report_update_outcome(&outcome);
         });
     if let Err(error) = spawned {
         crate::logging::record(
@@ -1671,7 +1816,7 @@ fn install_on_exit_with(
         return;
     };
     // A disk that does not answer must not keep the process: the Setup then stays for the next
-    // start, which offers the update again.
+    // start, which tells it.
     let (sender, checked) = std::sync::mpsc::channel();
     let (paths, setup) = (app.paths().clone(), staged.clone());
     let spawned = std::thread::Builder::new()
@@ -1680,7 +1825,7 @@ fn install_on_exit_with(
             let _ = sender.send(verify_staged(&paths, &setup));
         });
     let started = match spawned.map(|_| checked.recv_timeout(limit)) {
-        Ok(Ok(Ok(()))) if app.computer_shuts_down() => Err("Windows shuts down".to_owned()),
+        Ok(Ok(Ok(()))) if app.computer_shuts_down() => Ok(false),
         Ok(Ok(Ok(()))) => app
             .updates()
             .start_helper(
@@ -1689,17 +1834,31 @@ fn install_on_exit_with(
             )
             .map_err(|error| helper_failure(app.paths(), &staged, &error).dialog_text()),
         Ok(Ok(Err(outcome))) => Err(outcome.dialog_text()),
-        Ok(Err(_)) => Err("The check of the Setup did not end in time".to_owned()),
-        Err(error) => Err(format!(
-            "The check of the Setup could not be started: {error}"
+        Ok(Err(_)) => Err(crate::i18n::ui(
+            "Kurulum dosyasının denetimi zamanında bitmedi",
+            "The check of the installer did not finish in time",
+        )
+        .to_owned()),
+        Err(error) => Err(crate::i18n::ui_format!(
+            "Kurulum dosyasının denetimi başlatılamadı: {error}",
+            "The check of the installer could not be started: {error}",
+            error = error
         )),
     };
     let event = match started {
         Ok(true) => crate::logging::Event::info("update.exit_install")
             .detail(format!("Setup {} starts", staged.manifest.version)),
         Ok(false) => crate::logging::Event::info("update.exit_install")
-            .detail("Not installed: another exit was asked for"),
+            .detail("Not installed: another program or Windows ends the app"),
         Err(reason) => {
+            // No window is left to tell it: the next start does.
+            let failure = failure_text(&staged.manifest.version, &reason);
+            let marker = app.paths().base_dir.join(INSTALL_FAILURE_MARKER);
+            if let Err(error) = fs::write(marker, failure) {
+                crate::logging::record(
+                    crate::logging::Event::warn("update.failure_marker").detail(error.to_string()),
+                );
+            }
             crate::logging::Event::warn("update.exit_install").detail(reason.replace('\n', " "))
         }
     };
@@ -1806,11 +1965,22 @@ fn finish_update(
     }
 }
 
+/// The user wants `version` after all: when it does not get installed, an automatic check may offer
+/// it again.
+fn forget_skip(app: &crate::app::App, version: &str) {
+    let mut settings = app.snapshot().settings;
+    if settings.skipped_update_version.as_deref() == Some(version) {
+        settings.skipped_update_version = None;
+        save_settings(app, settings, "The skipped version could not be reset");
+    }
+}
+
 /// Offers the newer version of `manifest` and does what the user picks.
 fn offer(app: &crate::app::App, network: &NetworkGovernor, manifest: UpdateManifest) {
     note_available(&manifest.version);
     match crate::gui::offer_update(&manifest) {
         Some(UpdateDecision::Install) => {
+            forget_skip(app, &manifest.version);
             let ctx = UpdateContext {
                 paths: app.paths(),
                 network,
@@ -2109,6 +2279,7 @@ mod tests {
         root
     }
 
+    const OPEN_ARGUMENTS: &str = r#"--data-dir "D:\My profile""#;
     const REOPEN_ARGUMENTS: &str = r#"--background --data-dir "D:\My profile""#;
 
     /// A batch line that adds `text` and the variable of a watched start to `file`.
@@ -2146,16 +2317,18 @@ mod tests {
             ),
         )
         .unwrap();
-        let script = install_helper_script(
-            2_000_000_000,
+        let script = install_helper_script(&InstallJob {
+            pid: 2_000_000_000,
             setup,
-            &target,
-            REOPEN_ARGUMENTS,
+            target: &target,
+            arguments: OPEN_ARGUMENTS,
+            hidden: true,
             sha256,
             marker,
-            "9.9.9",
+            record: &root.join(HELPER_RECORD),
+            version: "9.9.9",
             reopen,
-        );
+        });
         let status = helper_command(&script).status().expect("powershell starts");
         assert!(status.success(), "the helper itself must finish cleanly");
     }
@@ -2457,6 +2630,372 @@ mod tests {
         }
     }
 
+    /// What a failed installation would tell the user, from every test.
+    static TOLD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    pub(super) fn told(message: String) {
+        TOLD.lock().unwrap().push(message);
+    }
+
+    /// How often a message with `reason` was told, once `expected` of them can have come.
+    fn times_told(reason: &str, expected: usize) -> usize {
+        let count = || {
+            let told = TOLD.lock().unwrap();
+            told.iter().filter(|text| text.contains(reason)).count()
+        };
+        wait_until(Duration::from_secs(10), || count() >= expected.max(1));
+        count()
+    }
+
+    /// Whether `done` came true within `limit`.
+    fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
+        let end = std::time::Instant::now() + limit;
+        while !done() {
+            if std::time::Instant::now() >= end {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
+    /// An installation by the real helper: a process that stands for the app that exits, and a
+    /// Setup that stops before it closes the app and again before it ends. The programs before and
+    /// after the update note their arguments in `opened.txt`.
+    struct Install {
+        root: PathBuf,
+        paths: AppPaths,
+        app: Child,
+        helper: Child,
+    }
+
+    impl Install {
+        fn begin(name: &str, hidden: bool, reopen: bool) -> Self {
+            let root = temp_root(name);
+            let paths = AppPaths::new(root.clone()).unwrap();
+            let program = |name: &str, file: &str| {
+                let opened = root.join("opened.txt");
+                let text = format!("@echo off\r\necho {name} %*>> \"{}\"\r\n", opened.display());
+                fs::write(root.join(file), text).unwrap();
+            };
+            program("old", "ssdownload.cmd");
+            program("new", "new.cmd");
+            let setup = root.join("Setup.cmd");
+            let stop = |step: u8| {
+                format!(
+                    "echo.> \"%~dp0at-{step}\"\r\n:wait{step}\r\n\
+                     if not exist \"%~dp0go-{step}\" (ping -n 1 127.0.0.1 >nul & goto wait{step})\r\n"
+                )
+            };
+            fs::write(
+                &setup,
+                format!(
+                    "@echo off\r\n{}copy /y \"%~dp0new.cmd\" \"%~dp0ssdownload.cmd\" >nul\r\n{}exit 0\r\n",
+                    stop(1),
+                    stop(2)
+                ),
+            )
+            .unwrap();
+            // What `reconcile_update_staging` would take away.
+            let staged = staged_setup_path(&paths, "9.9.9");
+            fs::create_dir_all(staged.parent().unwrap()).unwrap();
+            fs::write(&staged, b"MZ").unwrap();
+            fs::write(root.join(INSTALL_FAILURE_MARKER), "{}").unwrap();
+            let app = waiting_helper().unwrap();
+            let helper = spawn_helper(
+                &paths,
+                &InstallJob {
+                    pid: app.id(),
+                    setup: &setup,
+                    target: &root.join("ssdownload.cmd"),
+                    arguments: OPEN_ARGUMENTS,
+                    hidden,
+                    sha256: &hex::encode(Sha256::digest(fs::read(&setup).unwrap())),
+                    marker: &root.join(INSTALL_FAILURE_MARKER),
+                    record: &root.join(HELPER_RECORD),
+                    version: "9.9.9",
+                    reopen,
+                },
+            )
+            .unwrap();
+            Self {
+                root,
+                paths,
+                app,
+                helper,
+            }
+        }
+
+        fn end_app(&mut self) {
+            self.app.kill().unwrap();
+            self.app.wait().unwrap();
+        }
+
+        fn wait_for_setup(&self, step: u8) {
+            let at = self.root.join(format!("at-{step}"));
+            assert!(
+                wait_until(Duration::from_secs(60), || at.exists()),
+                "Setup gets to step {step}"
+            );
+        }
+
+        fn let_setup_go(&self, step: u8) {
+            fs::write(self.root.join(format!("go-{step}")), "").unwrap();
+        }
+
+        /// A start of the app as `main` does it, up to the profile; whether it leaves the app to
+        /// the helper.
+        fn start(&self, background: bool) -> bool {
+            let joins = joins_install(&self.paths, background);
+            if !joins {
+                reconcile_update_staging(&self.paths).unwrap();
+            }
+            joins
+        }
+
+        /// Lets everything run to its end; returns what was opened.
+        fn finish(&mut self) -> String {
+            self.app.kill().ok();
+            self.let_setup_go(1);
+            self.let_setup_go(2);
+            let ended = wait_until(Duration::from_secs(60), || {
+                self.helper.try_wait().unwrap().is_some()
+            });
+            assert!(ended, "the helper ends");
+            let opened = self.root.join("opened.txt");
+            let read = || fs::read_to_string(&opened).unwrap_or_default();
+            wait_until(Duration::from_secs(60), || read().ends_with('\n'));
+            read().replace("\r\n", "\n")
+        }
+    }
+
+    impl Drop for Install {
+        fn drop(&mut self) {
+            for process in [&mut self.helper, &mut self.app] {
+                process.kill().ok();
+                process.wait().ok();
+            }
+            // Setup outlives its helper.
+            self.let_setup_go(1);
+            self.let_setup_go(2);
+            fs::remove_dir_all(&self.root).ok();
+        }
+    }
+
+    /// The user exits, which installs, and opens the app again at once: at `step` 0 before the
+    /// helper opens Setup, at 1 before Setup closes the app, at 2 while it replaces the files.
+    fn a_start_at(step: u8) {
+        let mut install = Install::begin("start-again", false, false);
+        if step > 0 {
+            install.end_app();
+            install.wait_for_setup(1);
+        }
+        if step > 1 {
+            install.let_setup_go(1);
+            install.wait_for_setup(2);
+        }
+        assert!(install.start(false), "the helper opens the app");
+        assert!(
+            staged_setup_path(&install.paths, "9.9.9").is_file(),
+            "the start leaves the staged Setup alone"
+        );
+        assert_eq!(
+            install.finish(),
+            format!("new {OPEN_ARGUMENTS}\n"),
+            "the updated app opens once, with its window"
+        );
+        assert!(
+            take_install_failure(&install.paths).is_none(),
+            "nothing failed, also not an earlier update"
+        );
+        assert!(!install.start(false), "the next start is a normal one");
+    }
+
+    #[test]
+    fn a_start_before_the_helper_opens_setup_ends_with_the_updated_app() {
+        a_start_at(0);
+    }
+
+    #[test]
+    fn a_start_before_setup_closes_the_app_ends_with_the_updated_app() {
+        a_start_at(1);
+    }
+
+    #[test]
+    fn a_start_while_setup_replaces_the_files_ends_with_the_updated_app() {
+        a_start_at(2);
+    }
+
+    #[test]
+    fn a_start_decides_whether_the_updated_app_has_its_window() {
+        // The app was in the tray, or it was exited; the start is for the window or the tray.
+        for (hidden, reopen, starts, opened) in [
+            (
+                true,
+                true,
+                &[][..],
+                format!("new --background {OPEN_ARGUMENTS}\n"),
+            ),
+            (true, true, &[false], format!("new {OPEN_ARGUMENTS}\n")),
+            (false, true, &[true], format!("new {OPEN_ARGUMENTS}\n")),
+            (
+                false,
+                false,
+                &[true],
+                format!("new --background {OPEN_ARGUMENTS}\n"),
+            ),
+            (
+                false,
+                false,
+                &[true, false],
+                format!("new {OPEN_ARGUMENTS}\n"),
+            ),
+            (false, false, &[], "new --version\n".to_owned()),
+        ] {
+            let mut install = Install::begin("start-kind", hidden, reopen);
+            for &background in starts {
+                assert!(install.start(background));
+            }
+            assert_eq!(install.finish(), opened, "{hidden} {reopen} {starts:?}");
+        }
+    }
+
+    #[test]
+    fn a_helper_that_is_killed_or_hangs_never_keeps_the_app_from_starting() {
+        let mut install = Install::begin("helper-killed", false, false);
+        assert!(install.start(false));
+        install.helper.kill().unwrap();
+        install.helper.wait().unwrap();
+        let began = std::time::Instant::now();
+        assert!(!joins_install(&install.paths, false), "it was killed");
+        assert!(!install.start(false));
+        assert!(!staged_setup_path(&install.paths, "9.9.9").exists());
+
+        // Another process has the ID of the helper now, or the record is damaged.
+        let record = install.root.join(HELPER_RECORD);
+        let own = crate::bridge::process_started_at(unsafe { GetCurrentProcess() }).unwrap();
+        for (text, joins) in [
+            (format!("{} {own}\n", std::process::id()), true),
+            (format!("{} {}\n", std::process::id(), own + 1), false),
+            (String::new(), false),
+            ("nonsense\n".to_owned(), false),
+        ] {
+            fs::write(&record, &text).unwrap();
+            let joined = joins_install_within(&install.paths, false, Duration::MAX);
+            assert_eq!(joined, joins, "{text:?}");
+        }
+        assert!(began.elapsed() < Duration::from_secs(5));
+
+        // Nobody lets the record go.
+        let holder = open_helper_record(&install.paths).unwrap();
+        let began = std::time::Instant::now();
+        assert!(!joins_install(&install.paths, false));
+        assert!(began.elapsed() < Duration::from_secs(5));
+        drop(holder);
+    }
+
+    #[test]
+    fn a_helper_that_takes_too_long_does_not_hold_the_start_and_still_opens_the_app() {
+        let mut install = Install::begin("helper-slow", false, false);
+        install.end_app();
+        install.wait_for_setup(1);
+        assert!(!joins_install_within(&install.paths, false, Duration::ZERO));
+        assert_eq!(reconcile_update_staging(&install.paths).unwrap(), None);
+        assert!(staged_setup_path(&install.paths, "9.9.9").is_file());
+        // Setup closes the app that has started meanwhile.
+        assert_eq!(install.finish(), format!("new {OPEN_ARGUMENTS}\n"));
+    }
+
+    #[test]
+    fn a_failed_installation_is_told_when_a_start_hands_over_to_the_running_app() {
+        use crate::model::Action;
+        let test = TestApp::open("handed-over");
+        crate::bridge::start(test.app.clone()).unwrap();
+        for (action, reason) in [
+            (Action::ShowWindow, "code 71 of a test"),
+            (Action::Status, "code 72 of a test"),
+        ] {
+            let marker = test.root.join(INSTALL_FAILURE_MARKER);
+            fs::write(&marker, failure_text("9.9.9", reason)).unwrap();
+            for _ in 0..2 {
+                assert!(crate::bridge::send(test.app.paths(), &action).unwrap().ok);
+            }
+            assert_eq!(times_told(reason, 1), 1, "{action:?}");
+            assert!(!marker.exists());
+        }
+    }
+
+    #[test]
+    fn a_request_to_quit_over_the_pipe_takes_back_the_update_of_an_exit_that_has_begun() {
+        use crate::model::Action;
+        for (name, down) in [("downloads still stop", false), ("the app is down", true)] {
+            let test = TestApp::waiting("exit-pipe");
+            let paths = test.app.paths();
+            crate::bridge::start(test.app.clone()).unwrap();
+            assert!(crate::bridge::send(paths, &Action::Status).unwrap().ok);
+            test.app.updates().user_exits(false);
+            test.app.request_quit();
+            if down {
+                test.app.shutdown();
+            }
+            assert!(test.app.updates().installs_on_exit(), "{name}");
+            // Another start gets no answer, so it waits for the end of this process. The clients
+            // are more than the pipe has listeners.
+            for _ in 0..8 {
+                assert!(
+                    crate::bridge::send(paths, &Action::ShowWindow).is_err(),
+                    "{name}"
+                );
+            }
+            let answer = crate::bridge::send(paths, &Action::Quit).unwrap();
+            assert!(answer.ok, "{name}: {}", answer.message);
+            assert_eq!(test.end(), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn an_installation_that_fails_on_exit_is_told_by_the_next_start() {
+        type Cause = fn(&TestApp);
+        let causes: [(&str, Cause); 3] = [
+            ("SHA-256", |test| {
+                fs::write(test.setup(), b"MZ").unwrap();
+                assert_eq!(test.end(), None);
+            }),
+            ("powershell is blocked", |test| {
+                test.app.shutdown();
+                install_on_exit_with(&test.app, Duration::from_secs(60), |_, _| {
+                    bail!("powershell is blocked")
+                });
+            }),
+            ("did not finish in time", |test| {
+                test.stage(16 * 1024 * 1024);
+                test.app.updates().user_exits(false);
+                test.app.shutdown();
+                install_on_exit_with(&test.app, Duration::ZERO, |_, _| {
+                    panic!("no installation may start")
+                });
+            }),
+        ];
+        crate::i18n::with_language("en", || {
+            for (reason, cause) in causes {
+                let test = TestApp::waiting("exit-told");
+                test.app.updates().user_exits(false);
+                cause(&test);
+                let message = take_install_failure(test.app.paths()).unwrap_or_default();
+                assert!(
+                    message.contains(reason) && message.contains("9.9.9"),
+                    "{reason}: {message:?}"
+                );
+            }
+            // Not to install is no failure when another program asks for the exit.
+            let test = TestApp::waiting("exit-not-told");
+            test.app.updates().user_exits(false);
+            test.app.dispatch(crate::model::Action::Quit).unwrap();
+            assert_eq!(test.end(), None);
+            assert_eq!(take_install_failure(test.app.paths()), None);
+        });
+    }
+
     /// A process that only waits, as the helper does.
     fn waiting_helper() -> Result<Child> {
         use std::os::windows::process::CommandExt;
@@ -2607,7 +3146,7 @@ mod tests {
                 |test| {
                     test.app.updates().user_exits(false);
                     test.app.shutdown();
-                    test.app.dispatch(Action::Quit).unwrap_err();
+                    test.app.dispatch(Action::Quit).unwrap();
                 },
             ),
         ];
@@ -2775,42 +3314,28 @@ mod tests {
     }
 
     #[test]
-    fn an_update_that_was_not_installed_is_offered_again_by_the_next_start() {
-        let settled = |root: &Path| {
-            let app = crate::app::App::open(AppPaths::new(root.into()).unwrap()).unwrap();
-            let settings = app.snapshot().settings;
-            let staged = staged_setup_path(app.paths(), "9.9.9").exists();
-            app.shutdown();
-            assert!(!staged, "the file moves into quarantine");
-            (settings.last_update_check, settings.skipped_update_version)
-        };
+    fn an_update_that_was_not_installed_waits_for_the_daily_check_to_be_offered_again() {
+        let test = TestApp::waiting("offer-again");
         let now = chrono::Local::now().timestamp();
-        for (version, failed, offered) in [
-            ("9.9.9", false, true),
-            // The helper's report comes first; it does not repeat at every start.
-            ("9.9.9", true, false),
-            // This build is the update, or newer.
-            (env!("CARGO_PKG_VERSION"), false, false),
-        ] {
-            let test = TestApp::open("offer-again");
-            let mut settings = test.app.snapshot().settings;
-            settings.last_update_check = now;
-            settings.skipped_update_version = Some(version.into());
-            test.app.update_settings_quiet(settings).unwrap();
-            test.app.shutdown();
-            let setup = staged_setup_path(test.app.paths(), version);
-            fs::create_dir_all(setup.parent().unwrap()).unwrap();
-            fs::write(&setup, b"MZ").unwrap();
-            if failed {
-                fs::write(test.root.join(INSTALL_FAILURE_MARKER), "{}").unwrap();
-            }
-            let expected = if offered {
-                (0, None)
-            } else {
-                (now, Some(version.to_owned()))
-            };
-            assert_eq!(settled(&test.root), expected, "{version} failed={failed}");
-        }
+        let mut settings = test.app.snapshot().settings;
+        settings.last_update_check = now;
+        settings.skipped_update_version = Some("9.9.9".into());
+        test.app.update_settings_quiet(settings).unwrap();
+        forget_skip(&test.app, "9.9.8");
+        let skipped = |app: &crate::app::App| app.snapshot().settings.skipped_update_version;
+        assert_eq!(skipped(&test.app).as_deref(), Some("9.9.9"));
+        forget_skip(&test.app, "9.9.9");
+        assert_eq!(test.end(), None);
+
+        let next = crate::app::App::open(AppPaths::new(test.root.clone()).unwrap()).unwrap();
+        assert!(!test.setup().exists(), "the file moves into quarantine");
+        assert_eq!(skipped(&next), None, "the check may offer it");
+        assert_eq!(
+            next.snapshot().settings.last_update_check,
+            now,
+            "the app still asks at most once a day"
+        );
+        next.shutdown();
     }
 
     /// A Setup that installs a program which notes its arguments in `asked.txt` and ends with
@@ -2910,16 +3435,18 @@ mod tests {
         let root =
             PathBuf::from("C:\\Users\\Ali\u{2019}nin \u{2018}x\u{2019} \u{201A}y\u{201B} 'z'");
         let setup = root.join("SSDownload-9.9.9-Setup.exe");
-        let script = install_helper_script(
-            1,
-            &setup,
-            &root.join("ssdownload.exe"),
-            REOPEN_ARGUMENTS,
-            &"0".repeat(64),
-            &root.join(INSTALL_FAILURE_MARKER),
-            "9.9.9",
-            true,
-        );
+        let script = install_helper_script(&InstallJob {
+            pid: 1,
+            setup: &setup,
+            target: &root.join("ssdownload.exe"),
+            arguments: OPEN_ARGUMENTS,
+            hidden: false,
+            sha256: &"0".repeat(64),
+            marker: &root.join(INSTALL_FAILURE_MARKER),
+            record: &root.join(HELPER_RECORD),
+            version: "9.9.9",
+            reopen: true,
+        });
         let encode = |text: &str| {
             let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
             STANDARD.encode(bytes)
