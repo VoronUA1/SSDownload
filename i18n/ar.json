@@ -277,7 +277,7 @@
   "Dry run: the installation was not started.": "تشغيل تجريبي: لم يبدأ التثبيت.",
   "Dry run: the installation was not started. The verified Setup file was moved to this folder:\n{0}": "تشغيل تجريبي: لم يبدأ التثبيت. تم نقل ملف الإعداد المتحقَّق منه إلى هذا المجلد:\n{0}",
   "E&xit": "خ&روج",
-  "Embedded and external subtitles cannot be mixed in one request.": "لا يمكن الجمع بين الترجمات المضمّنة والخارجية في طلب واحد.",
+  "Clear the embedded subtitles or remove the external ones; one download cannot take both.": "ألغِ تحديد الترجمات المضمّنة أو أزل الترجمات الخارجية؛ لا يمكن جمعهما في تنزيل واحد.",
   "Embedded subtitles (Ctrl/Shift, multiple):": "الترجمات المضمّنة (Ctrl/Shift، متعددة):",
   "Enable experimental browser transfer: memory and integrity limits apply to large files": "تفعيل النقل التجريبي عبر المتصفح: تنطبق حدود الذاكرة والسلامة على الملفات الكبيرة",
   "End (HH:MM):": "إلى (HH:MM):",

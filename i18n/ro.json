@@ -307,7 +307,7 @@
   "Dry run: the installation was not started. The verified Setup file was moved to this folder:\n{0}": "Simulare: instalarea nu a fost pornită. Fișierul Setup verificat a fost mutat în acest dosar:\n{0}",
   "E&xit": "Ieșire (&X)",
   "Earliest start (local time, YYYY-MM-DD HH:MM):": "Cea mai devreme pornire (ora locală, YYYY-MM-DD HH:MM):",
-  "Embedded and external subtitles cannot be mixed in one request.": "Subtitrările încorporate și cele externe nu pot fi amestecate într-o cerere.",
+  "Clear the embedded subtitles or remove the external ones; one download cannot take both.": "Deselectați subtitrările încorporate sau eliminați-le pe cele externe; nu pot fi descărcate împreună.",
   "Embedded subtitles (Ctrl/Shift, multiple):": "Subtitrări încorporate (Ctrl/Shift, mai multe):",
   "Enable experimental browser transfer: memory and integrity limits apply to large files": "Activați transferul experimental din browser: pentru fișierele mari se aplică limite de memorie și integritate",
   "End (HH:MM):": "Sfârșit (HH:MM):",

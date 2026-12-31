@@ -307,7 +307,7 @@
   "Dry run: the installation was not started. The verified Setup file was moved to this folder:\n{0}": "演练：未开始安装。已验证的安装文件已移至此文件夹：\n{0}",
   "E&xit": "退出(&X)",
   "Earliest start (local time, YYYY-MM-DD HH:MM):": "最早开始时间（本地时间，YYYY-MM-DD HH:MM）：",
-  "Embedded and external subtitles cannot be mixed in one request.": "嵌入字幕和外部字幕不能在同一请求中混用。",
+  "Clear the embedded subtitles or remove the external ones; one download cannot take both.": "请取消选择嵌入字幕或移除外部字幕；一次下载不能同时包含两者。",
   "Embedded subtitles (Ctrl/Shift, multiple):": "嵌入字幕（Ctrl/Shift，可多选）：",
   "Enable experimental browser transfer: memory and integrity limits apply to large files": "启用实验性浏览器传输：大文件受内存和完整性限制",
   "End (HH:MM):": "结束 (HH:MM):",
