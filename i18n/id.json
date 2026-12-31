@@ -307,7 +307,7 @@
   "Dry run: the installation was not started. The verified Setup file was moved to this folder:\n{0}": "Uji coba: penginstalan tidak dimulai. File Setup terverifikasi dipindahkan ke folder ini:\n{0}",
   "E&xit": "Keluar (&x)",
   "Earliest start (local time, YYYY-MM-DD HH:MM):": "Waktu mulai paling awal (waktu lokal, YYYY-MM-DD HH:MM):",
-  "Embedded and external subtitles cannot be mixed in one request.": "Subjudul tertanam dan eksternal tidak dapat dicampur dalam satu permintaan.",
+  "Clear the embedded subtitles or remove the external ones; one download cannot take both.": "Batalkan pilihan subjudul tertanam atau hapus yang eksternal; keduanya tidak bisa diunduh bersama.",
   "Embedded subtitles (Ctrl/Shift, multiple):": "Subjudul tertanam (Ctrl/Shift, bisa banyak):",
   "Enable experimental browser transfer: memory and integrity limits apply to large files": "Aktifkan transfer browser eksperimental: batas memori dan integritas berlaku untuk file besar",
   "End (HH:MM):": "Akhir (HH:MM):",
