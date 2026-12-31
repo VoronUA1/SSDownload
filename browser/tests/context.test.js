@@ -1004,7 +1004,7 @@ test("content discovery tells ad boxes from ordinary wrappers and reports hidden
   loadI18n(context);
   vm.runInContext(source("content.js"),context,{filename:"content.js"});
   const found=JSON.parse(vm.runInContext("JSON.stringify(players())",context));
-  assert.deepEqual(found[0].adSignals,["ad-title","request-host"]);
+  assert.deepEqual(found[0].adSignals,["ad-title","request-host","ad-server"]);
   assert.deepEqual(found[1].adSignals,["player-identity","ad-container"]);
   assert.deepEqual(found[2].adSignals,[]);
   assert.deepEqual(found[3].adSignals,["ad-title"]);

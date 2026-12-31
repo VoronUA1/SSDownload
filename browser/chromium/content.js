@@ -149,23 +149,28 @@ const AD_ADDRESS = /(?:^|[/?&._-])(?:doubleclick|adserver|advertisement|dclk_vid
 function isAdBox(node) {
   return AD_BOX_NAME.test(`${node.id || ""} ${typeof node.className === "string" ? node.className : ""}`);
 }
+// The host alone tells an ad server: the path of any site can hold the same words.
+function onAdServer(address) {
+  return AD_ADDRESS.test(String(address).split("/", 3).join("/"));
+}
 // A document in a frame below an ad server's shows what that server chose, whatever its own address is.
 // A browser that names no ancestors still has the referrer: the document that holds the frame.
 function inAdFrame() {
   if (topLevelDocument()) return false;
   const around = location.ancestorOrigins ? [...location.ancestorOrigins] : [document.referrer];
-  return [location.origin, ...around].some(address => AD_ADDRESS.test(String(address).split("/", 3).join("/")));
+  return [location.origin, ...around].some(onAdServer);
 }
 // Two independent signs, or one that leaves no doubt: a title that says nothing but "Advertisement", which ad libraries
-// give an element before it has an address, or the frame of an ad server. suspectedAd() in background.js decides alike.
+// give an element before it has an address, or an ad server that holds the frame or delivers the file. suspectedAd() in
+// background.js decides alike.
 function suspectedAd(player) {
-  return player.adSignals.length >= 2 || player.adSignals.includes("ad-title") || player.adSignals.includes("ad-frame");
+  return player.adSignals.length >= 2 || player.adSignals.includes("ad-title") || player.adSignals.includes("ad-server");
 }
-// The boxes around a node, out through the frames whose page this document can read: an ad script writes its player
-// into frames of its own inside the page's ad slot.
+// The boxes around a node, out through shadow roots and the frames whose page this document can read: an ad script
+// writes its player into frames of its own inside the page's ad slot.
 function boxesAround(node) {
   const boxes = [];
-  for (let box = node; box; box = box.parentElement || box.ownerDocument?.defaultView?.frameElement) boxes.push(box);
+  for (let box = node; box; box = box.parentElement || box.getRootNode?.().host || box.ownerDocument?.defaultView?.frameElement) boxes.push(box);
   return boxes;
 }
 // Large enough for the smallest player, an audio bar; helper frames measure a pixel or nothing.
@@ -446,7 +451,7 @@ function players(found = queryMediaRoots("video, audio")) {
     if (promotionalLink) adSignals.push("promotional-link");
     if (media.autoplay && media.loop && (media.muted || media.defaultMuted)) adSignals.push("playback-pattern");
     if (hasSkipAdControl(media)) adSignals.push("skip-control");
-    if (adFrame) adSignals.push("ad-frame");
+    if (adFrame || onAdServer(current)) adSignals.push("ad-server");
     const elementTitle=media.getAttribute("title") || media.getAttribute("data-title") || "";
     // Media under `visibility: hidden` (a seek-bar preview the player keeps loaded) is laid out
     // but not shown, which checkVisibility() without options does not see.

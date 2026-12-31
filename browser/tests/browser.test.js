@@ -2923,6 +2923,21 @@ test("a player that an ad script writes into frames of its own in the page's ad 
   assert.equal(await framed("vpaid-container", box("frame", box("main"))), 1, "the ad interface alone is one sign");
 });
 
+test("a player whose file comes from an ad server gets no tile without any other sign", async () => {
+  const drawn = async (currentSrc, parentElement = null) => {
+    const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } },
+      nodes: { "video, audio": [Object.assign(playerAt({ left: 10, top: 20, width: 640, height: 360 }, parentElement), { currentSrc })] } });
+    await vm.runInContext("refreshUsageModes()", h.context);
+    return h.tiles().length;
+  };
+  assert.equal(await drawn("https://media.adserver.example/one.mp4"), 0);
+  assert.equal(await drawn("https://cdn.example/advertisement/one.mp4"), 1, "a word in the path is one sign");
+  // The same address in a web component that stands in the page's ad box.
+  const inside = { id: "player", className: "", parentElement: null, matches: () => false, querySelectorAll: () => [],
+    getRootNode: () => ({ host: { id: "ad-container", className: "", parentElement: null, matches: () => false } }) };
+  assert.equal(await drawn("https://cdn.example/advertisement/one.mp4", inside), 0);
+});
+
 test("a player in a frame of an ad server gets no tile, one in any other frame does", async () => {
   const at = async (origin, ancestorOrigins, referrer = "") => {
     const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } }, location: { href: `${origin}/embed/1`, origin, hostname: new URL(origin).hostname, ancestorOrigins },

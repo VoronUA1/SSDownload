@@ -237,7 +237,7 @@ test("an advertisement never carries the title of the page and is taken by expli
   for (const [frame, title] of [[0, "Film"], [3, "Film"], [3, ""]]) {
     const h = await openBrowser({ tabs: [{ id: 7, url: PAGE, title: "Film", frames: [{ frameId: 3, url: "https://video.example/embed/1" }] }] });
     await h.network({ ...clip, frame });
-    await h.scan({ frame, title, players: [player({ title, urls: [clip.url], adSignals: ["ad-frame"] })] });
+    await h.scan({ frame, title, players: [player({ title, urls: [clip.url], adSignals: ["ad-server"] })] });
     assert.match(String((await h.tile("1", { frame })).error), /\bad\b/i);
     await h.advance(1000);
     const entry = h.entry(/^1\. /);

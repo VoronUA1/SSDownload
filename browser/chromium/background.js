@@ -554,9 +554,10 @@ function descriptiveTitle(value, host, siteNames = []) {
 }
 
 // Two independent signs, or one that leaves no doubt: a title that says nothing but "Advertisement", which ad libraries
-// give an element before it has an address, or the frame of an ad server. suspectedAd() in content.js decides alike.
+// give an element before it has an address, or an ad server that holds the frame or delivers the file. suspectedAd() in
+// content.js decides alike.
 function suspectedAd(player) {
-  return player.adSignals.length >= 2 || player.adSignals.includes("ad-title") || player.adSignals.includes("ad-frame");
+  return player.adSignals.length >= 2 || player.adSignals.includes("ad-title") || player.adSignals.includes("ad-server");
 }
 function videoRecords(tabId) {
   const items = [...(mediaByTab.get(tabId)?.values() || [])].filter(s => ["hls","dash","video","audio","blob","webrtc"].includes(s.kind)
@@ -2128,7 +2129,7 @@ async function handleContentMessage(message, sender) {
     const documentId = String(sender.documentId || message.documentId || "").slice(0,100);
     // The app would fetch a subtitle from inside the user's network, where a public page cannot reach.
     const inNetwork=privateHost(new URL(frameUrl).hostname);
-    const allowedAdSignals=new Set(["player-identity","ad-title","ad-container","request-host","promotional-link","playback-pattern","skip-control","ad-frame","ad-interface"]);
+    const allowedAdSignals=new Set(["player-identity","ad-title","ad-container","request-host","promotional-link","playback-pattern","skip-control","ad-server","ad-interface"]);
     const players = message.players.slice(0,100).map(p => {
       const id=String(p.id).slice(0,100);
       const tracks=(Array.isArray(p.tracks)?p.tracks:[]).slice(0,32).flatMap(track=>{
