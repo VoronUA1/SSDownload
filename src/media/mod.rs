@@ -56,13 +56,15 @@ use probe::*;
 use process::*;
 use recording::*;
 use selection::*;
-pub(crate) use selection::{format_fits_container, selected_formats};
+pub(crate) use selection::{format_fits_container, needs_mkv, selected_formats};
 pub(crate) use selftest::self_test;
 #[cfg(test)]
 pub(crate) use selftest::stubs;
 use session::*;
 pub(crate) use session::{scoped_cookie_applies, sweep_stale_cookie_jars};
 use tags::*;
+#[cfg(test)]
+pub(crate) use tests::mixed_codec_analysis;
 use workspace::*;
 pub(crate) use workspace::{
     cancel_source_refresh, finish_source_refresh, has_partial_output, prepare_source_refresh,
