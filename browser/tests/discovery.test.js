@@ -284,6 +284,24 @@ test("a silent endless preview that names its source adds no entry", async () =>
   assert.equal((await h.openPopup()).labels().length, 1);
 });
 
+// ---- manifests that hold no film
+
+for (const firefox of [false, true]) test(`a manifest of thumbnails is no stream of the player in ${firefox ? "Firefox" : "Chrome"}`, async () => {
+  const thumbnails = "https://cdn.example/opaque/thumbnails", DASH = "application/dash+xml";
+  const h = await openBrowser({ firefox });
+  await h.network({ url: thumbnails, mime: DASH });
+  await h.send({ channel: "ssdownload-content", event: "manifest", pageUrl: PAGE, manifest: { url: thumbnails, kind: "dash", relations: [{ url: thumbnails, role: "image" }] },
+    sources: [{ url: thumbnails, contentType: DASH, pageUrl: PAGE }] });
+  assert.deepEqual((await h.openPopup()).labels(), [], "before the player starts");
+  await h.scan({ players: [player()] });
+  await h.tile("1");
+  assert.equal(h.handoffs().at(-1)?.url, PAGE, "the film's own manifest is not requested yet");
+  await h.restart();
+  await h.network({ url: MASTER, mime: HLS });
+  await h.tile("1");
+  assert.equal(h.handoffs().at(-1)?.url, MASTER);
+});
+
 // ---- an answer the worker hears of late
 
 // Firefox can report an answer to the worker after the page has listed the finished request.

@@ -1422,7 +1422,7 @@ if (typeof window !== "undefined") {
       return;
     }
     if(data.channel!=="ssdownload-observed-manifest" || typeof data.url!=="string" || data.url.length>16384 || !/^https?:/.test(data.url)) return;
-    const roles=new Set(["variant","audio","init","segment"]);
+    const roles=new Set(["variant","audio","init","segment","image"]);
     const relations=Array.isArray(data.relations)?data.relations.slice(0,200).flatMap(relation=>{
       if(!relation || !roles.has(relation.role) || typeof relation.url!=="string" || relation.url.length>16384 || !/^https?:/.test(relation.url)) return [];
       return [{url:relation.url,role:relation.role}];

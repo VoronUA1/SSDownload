@@ -68,7 +68,20 @@
   // document.open() drops the window's listeners and gives the document another root; without the
   // controls the page would keep the wrapped functions. Adding a listener twice changes nothing.
   new MutationObserver(listen).observe(document, {childList:true});
+  // Thumbnails for the seek bar can have a manifest of their own. It is no media source, so instead of
+  // relations it gets the one that says so: itself, as an image.
+  function onlyImages(mpd) {
+    const types=[];
+    const visit=(node,parentType)=>{
+      const type=node.getAttribute?.("mimeType") || node.getAttribute?.("contentType") || parentType;
+      if(node.localName==="Representation") types.push(type);
+      else for(const child of node.children) visit(child,type);
+    };
+    visit(mpd,"");
+    return types.length>0 && types.every(type=>/^image(?:\/|$)/i.test(type));
+  }
   function hlsRelations(text, base) {
+    if(/^#EXT-X-IMAGES-ONLY\s*$/m.test(text)) return [{url:base,role:"image"}];
     const relations=[];
     let variant=false;
     for(const raw of text.split(/\r?\n/)) {
@@ -89,6 +102,7 @@
     if(typeof DOMParser!=="function") return [];
     const xml=new DOMParser().parseFromString(text,"application/xml");
     if(xml.querySelector("parsererror") || !xml.documentElement || xml.documentElement.localName!=="MPD") return [];
+    if(onlyImages(xml.documentElement)) return [{url:base,role:"image"}];
     const relations=[];
     const add=(value,parentBase,role)=>{
       if(!value || relations.length>=200) return;

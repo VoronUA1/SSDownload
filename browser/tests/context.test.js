@@ -745,6 +745,50 @@ test("page observer reports bounded HLS relations and its worker/MSE observation
   assert.equal(typeof FixtureResponse.prototype.clone,"undefined","observer does not add response cloning");
 });
 
+test("page observer tells a manifest of images alone from one that also has a film",async()=>{
+  const posted=[];
+  let control;
+  const window={postMessage(value){posted.push(value);},addEventListener(name,listener){if(name==="message")control=listener;}};
+  class FixtureResponse {
+    constructor(text,url,type){this.value=text;this.url=url;this.headers={get(){return type;}};}
+    text(){return Promise.resolve(this.value);}
+  }
+  class FixtureXhr {send(){}}
+  // The elements and attributes of a manifest without text; enough of a parser for the ones below.
+  class FixtureDomParser {parseFromString(text){
+    const root={children:[]}, open=[root];
+    for(const [,end,localName,attributes,empty] of text.matchAll(/<(\/?)(\w+)([^>]*?)(\/?)>/g)) {
+      if(end) { open.pop(); continue; }
+      const values=Object.fromEntries([...attributes.matchAll(/(\w+)="([^"]*)"/g)].map(([,name,value])=>[name,value]));
+      const element={localName,children:[],textContent:"",getAttribute(name){return values[name]??null;}};
+      open.at(-1).children.push(element);
+      if(!empty) open.push(element);
+    }
+    return {documentElement:root.children[0],querySelector(){return null;}};
+  }}
+  const context=vm.createContext({window,document:{baseURI:"https://site.example/watch",documentElement:{getAttribute(){return "fixture-token";}}},URL,Response:FixtureResponse,XMLHttpRequest:FixtureXhr,DOMParser:FixtureDomParser,
+    TextDecoder,TextEncoder,Reflect,Set,Map,JSON,String,Array,Object,MutationObserver:class{observe(){}}});
+  vm.runInContext(source("page-observer.js"),context,{filename:"page-observer.js"});
+  control({source:window,data:{channel:"ssdownload-observer-control",enabled:true,token:"fixture-token"}});
+  let reads=0;
+  const roles=async(text,type)=>{
+    posted.length=0;
+    await vm.runInContext(`new Response(${JSON.stringify(text)},"https://cdn.example/opaque/${reads++}",${JSON.stringify(type)}).text()`,context);
+    return posted.flatMap(message=>message.relations.map(relation=>relation.role));
+  };
+  const mpd=sets=>`<MPD><Period>${sets}</Period></MPD>`, dash="application/dash+xml", hls="application/vnd.apple.mpegurl";
+  const template='<SegmentTemplate media="part-$Number$"/>';
+  const images=`<AdaptationSet mimeType="image/jpeg">${template}<Representation id="t1"/><Representation id="t2"/></AdaptationSet>`;
+  const manyParts=`<AdaptationSet contentType="image"><Representation><SegmentList>${Array.from({length:210},(_,index)=>`<SegmentURL media="tile-${index}"/>`).join("")}</SegmentList></Representation></AdaptationSet>`;
+  const film=`<AdaptationSet contentType="video">${template}<Representation mimeType="video/mp4"/></AdaptationSet>`;
+  assert.deepEqual(await roles(mpd(images),dash),["image"]);
+  assert.deepEqual(await roles(mpd(`<AdaptationSet contentType="image">${template}<Representation/></AdaptationSet>`),dash),["image"]);
+  assert.deepEqual(await roles("#EXTM3U\n#EXT-X-IMAGES-ONLY\n#EXTINF:10,\ntile-1.jpg\n",hls),["image"]);
+  assert.deepEqual(await roles(mpd(images+film),dash),["segment"]);
+  assert.ok(!(await roles(mpd(manyParts+film),dash)).includes("image"),"a film after a long list of images");
+  assert.deepEqual(await roles(mpd(`<AdaptationSet>${template}<Representation/></AdaptationSet>`),dash),["segment"],"no type is no sign of images");
+});
+
 test("sub_frame request headers carry over to frame page and embed candidates without fabricating Referer",async()=>{
   const h=backgroundHarness();
   const topUrl="https://site.example/watch";

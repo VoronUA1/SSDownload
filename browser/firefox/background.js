@@ -442,7 +442,7 @@ function technicalResource(url, mime = "") {
 
 // Manifest ancestry is explicit URI linkage, never a filename/size heuristic.
 function normalizeRelations(values) {
-  const allowed=new Set(["variant","audio","init","segment"]), result=[];
+  const allowed=new Set(["variant","audio","init","segment","image"]), result=[];
   for(const value of Array.isArray(values)?values:[]) {
     const relation=typeof value==="string"?{url:value,role:"variant"}:value;
     const url=safeUrl(relation?.url)?.href;
@@ -454,6 +454,7 @@ function normalizeRelations(values) {
 function hlsRelations(text, base) {
   text=text.trimStart();
   if (!text.startsWith("#EXTM3U")) return [];
+  if (/^#EXT-X-IMAGES-ONLY\s*$/m.test(text)) return [{url:base,role:"image"}];
   const result = [];
   let variant = false;
   for (const line of text.split(/\r?\n/).map(s => s.trim())) {
@@ -470,6 +471,10 @@ function hlsRelations(text, base) {
 }
 function sourceKey(item) { return `${item.frameId ?? -1}\n${item.kind}\n${item.url}`; }
 function manifestKey(tabId, item) { return `${tabId}\n${item.frameId ?? -1}\n${item.url}`; }
+function manifestRelations(tabId, item) {
+  const clean = withoutHash(item.url);
+  return manifestLinks.get(manifestKey(tabId, item)) || (item.url !== clean ? manifestLinks.get(manifestKey(tabId, { ...item, url: clean })) : null) || [];
+}
 // Everything an incognito tab shows stays out of requests of the worker's own, which come from the
 // regular profile, and off the disk. A tab that is gone cannot tell and counts as one.
 async function isIncognito(tabId) {
@@ -554,7 +559,8 @@ function suspectedAd(player) {
   return player.adSignals.length >= 2 || player.adSignals.includes("ad-title");
 }
 function videoRecords(tabId) {
-  const items = [...(mediaByTab.get(tabId)?.values() || [])].filter(s => ["hls","dash","video","audio","blob","webrtc"].includes(s.kind));
+  const items = [...(mediaByTab.get(tabId)?.values() || [])].filter(s => ["hls","dash","video","audio","blob","webrtc"].includes(s.kind)
+    && !manifestRelations(tabId, s).some(relation => relation.role === "image"));
   const tabFrames = [...frames.values()].filter(f => f.tabId === tabId);
   const result = [];
   const used = new Set();
@@ -564,8 +570,7 @@ function videoRecords(tabId) {
     if (seen.has(clean)) return seen;
     seen.add(clean);
     if (item.url !== clean) seen.add(item.url);
-    const list = manifestLinks.get(manifestKey(tabId, item)) || (item.url !== clean ? manifestLinks.get(manifestKey(tabId, { ...item, url: clean })) : null) || [];
-    for (const child of list) descendants({url:typeof child==="string"?child:child.url,frameId:item.frameId}, seen);
+    for (const child of manifestRelations(tabId, item)) descendants({url:typeof child==="string"?child:child.url,frameId:item.frameId}, seen);
     return seen;
   };
   const sameDiscoveryDocument=(left,right)=>left.documentId||right.documentId?!!left.documentId&&left.documentId===right.documentId:!left.pageUrl||!right.pageUrl||left.pageUrl===right.pageUrl;
@@ -948,8 +953,7 @@ function relationRoles(tabId,item,roles=new Map(),seen=new Set()) {
   const clean=withoutHash(item.url);
   if(seen.has(clean)) return roles;
   seen.add(clean);
-  const list=manifestLinks.get(manifestKey(tabId,item)) || (item.url!==clean ? manifestLinks.get(manifestKey(tabId,{...item,url:clean})) : null) || [];
-  for(const relation of list) {
+  for(const relation of manifestRelations(tabId,item)) {
     const url=typeof relation==="string"?relation:relation.url, role=typeof relation==="string"?"variant":relation.role;
     const childClean=withoutHash(url);
     if(!roles.has(childClean)) roles.set(childClean,role);
