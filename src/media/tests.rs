@@ -1228,6 +1228,128 @@ fn a_stream_known_to_fit_mp4_comes_before_a_taller_one_nothing_is_known_about() 
     assert_eq!(best_mp4_video(&request, &taller_open).unwrap().id, "v");
 }
 
+/// The analysis of a source that offers H.264 up to 1080p, VP9 and AV1 up to 2160p, AAC and
+/// Opus audio, and one ready-made format.
+pub(crate) fn mixed_codec_analysis() -> MediaInfo {
+    let mut formats = vec![
+        json!({"format_id":"140","ext":"m4a","vcodec":"none","acodec":"mp4a.40.2","language":"en"}),
+        json!({"format_id":"251","ext":"webm","vcodec":"none","acodec":"opus","language":"en"}),
+        json!({"format_id":"18","ext":"mp4","width":640,"height":360,"fps":30,
+               "vcodec":"avc1.42001E","acodec":"mp4a.40.2"}),
+    ];
+    for (height, avc, vp9, av1) in [
+        (360, Some("134"), "243", "396"),
+        (720, Some("136"), "247", "398"),
+        (1080, Some("137"), "248", "399"),
+        (2160, None, "313", "401"),
+    ] {
+        let mut add = |id: &str, extension: &str, codec: &str| {
+            formats.push(
+                json!({"format_id":id,"ext":extension,"width":height * 16 / 9,
+                "height":height,"fps":30,"vcodec":codec,"acodec":"none"}),
+            );
+        };
+        if let Some(id) = avc {
+            add(id, "mp4", "avc1.640028");
+        }
+        add(vp9, "webm", "vp9");
+        add(av1, "mp4", "av01.0.12M.08");
+    }
+    media_info_from_json(&json!({"title": "Film", "formats": formats})).unwrap()
+}
+
+fn refusal(request: &AddRequest, info: &MediaInfo) -> Option<crate::error_codes::Code> {
+    format_selector(request, info)
+        .and_then(|_| validate_container_selection(request, info))
+        .err()
+        .and_then(|error| crate::error_codes::code_of(&error))
+}
+
+#[test]
+fn every_quality_is_accepted_for_mp4_or_for_the_mkv_it_needs() {
+    let info = mixed_codec_analysis();
+    let videos = info.formats.iter().filter(|format| format.height.is_some());
+    for format in videos {
+        let mut request = AddRequest {
+            video_format_id: Some(format.id.clone()),
+            exact_height: format.height,
+            ..video_request("mp4", format.height)
+        };
+        let vp9 = format.video_codec.as_deref() == Some("vp9");
+        assert_eq!(needs_mkv(&request, &info), vp9, "{}", format.id);
+        if vp9 {
+            request.container = Some("mkv".into());
+            assert!(!needs_mkv(&request, &info), "{}", format.id);
+        }
+        assert_eq!(refusal(&request, &info), None, "{}", format.id);
+        assert_eq!(selected_ids(&request, &info)[0], format.id);
+    }
+}
+
+#[test]
+fn an_opus_track_beside_a_video_that_fits_mp4_needs_mkv() {
+    let info = mixed_codec_analysis();
+    for (audio, expected) in [("140", false), ("251", true)] {
+        let single = AddRequest {
+            video_format_id: Some("137".into()),
+            exact_height: Some(1080),
+            audio_format_id: Some(audio.into()),
+            ..video_request("mp4", Some(1080))
+        };
+        assert_eq!(needs_mkv(&single, &info), expected, "{audio}");
+    }
+    let both = AddRequest {
+        audio_tracks: ["140", "251"]
+            .map(|id| AudioSelection {
+                id: id.into(),
+                language: None,
+            })
+            .into(),
+        ..video_request("mp4", None)
+    };
+    assert!(needs_mkv(&both, &info));
+}
+
+#[test]
+fn the_automatic_quality_needs_mkv_only_where_mp4_can_hold_nothing() {
+    let mut info = mixed_codec_analysis();
+    for (maximum, chosen) in [
+        (None, ["401", "140"]),
+        (Some(1080), ["399", "140"]),
+        (Some(720), ["398", "140"]),
+    ] {
+        let request = video_request("mp4", maximum);
+        assert!(!needs_mkv(&request, &info), "{maximum:?}");
+        assert_eq!(selected_ids(&request, &info), chosen, "{maximum:?}");
+    }
+    info.formats
+        .retain(|format| ["248", "251", "313"].contains(&format.id.as_str()));
+    let request = video_request("mp4", None);
+    assert_eq!(refusal(&request, &info), Some(crate::error_codes::MED_014));
+    assert!(needs_mkv(&request, &info));
+    // Nothing to download is not a matter of the container.
+    assert!(!needs_mkv(&request, &MediaInfo::default()));
+    let gone = AddRequest {
+        video_format_id: Some("137".into()),
+        ..request
+    };
+    assert!(!needs_mkv(&gone, &info));
+}
+
+#[test]
+fn a_request_that_names_mp4_is_refused_and_not_saved_in_another_container() {
+    let info = mixed_codec_analysis();
+    let named = |format: &str| AddRequest {
+        format_id: Some(format.into()),
+        ..video_request("mp4", None)
+    };
+    assert_eq!(
+        refusal(&named("313"), &info),
+        Some(crate::error_codes::MED_014)
+    );
+    assert_eq!(refusal(&named("18"), &info), None);
+}
+
 #[test]
 fn only_mp4_limits_the_codecs_a_format_may_carry() {
     let format = |extension: &str, video: Option<&str>, audio: Option<&str>| MediaFormat {

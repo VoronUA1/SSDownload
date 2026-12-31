@@ -17,6 +17,9 @@ use crate::model::CompletionCountdown;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
+use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, SetActiveWindow};
 
 /// Runs `body` in English on a dialog of `kind` in each theme.
@@ -486,13 +489,253 @@ fn a_saved_proxy_password_stays_only_with_its_address_and_user_name() {
 
 /// Loads an analysis with two qualities into a picker.
 unsafe fn load_analysis(dialog: &HiddenDialog) {
+    load(dialog, &mp4_and_ogg_analysis());
+}
+
+/// Loads an analysis with H.264, VP9, AV1, AAC and Opus into a picker set to MP4.
+unsafe fn load_mixed_codecs(dialog: &HiddenDialog) {
+    load(dialog, &crate::media::mixed_codec_analysis());
+}
+
+unsafe fn load(dialog: &HiddenDialog, info: &MediaInfo) {
     let DialogKind::Media(f) = &mut (*dialog.raw).kind else {
         unreachable!()
     };
     show_media_form(f);
-    populate_media(dialog.hwnd, f, &mp4_and_ogg_analysis(), "");
+    populate_media(dialog.hwnd, f, info, "");
     f.populated = true;
     layout_dialog(&*dialog.raw);
+}
+
+/// Selects `index` in the picker's list `id` the way a user does.
+unsafe fn pick(dialog: &HiddenDialog, id: i32, index: usize) {
+    combo_select(GetDlgItem(dialog.hwnd, id), index as i32);
+    let changed = (CBN_SELCHANGE as usize) << 16 | id as usize;
+    SendMessageW(dialog.hwnd, WM_COMMAND, changed, 0);
+}
+
+unsafe fn selected_text(combo: HWND) -> String {
+    let index = combo_index(combo) as usize;
+    let length = SendMessageW(combo, CB_GETLBTEXTLEN, index, 0) as usize;
+    let mut buffer = vec![0u16; length + 1];
+    SendMessageW(combo, CB_GETLBTEXT, index, buffer.as_mut_ptr() as isize);
+    String::from_utf16_lossy(&buffer[..length])
+}
+
+/// The picker's fields, and the row of the format `id` in its quality list.
+unsafe fn picker<'a>(dialog: &'a HiddenDialog, id: &str) -> (&'a MediaFields, usize) {
+    let DialogKind::Media(f) = dialog.kind() else {
+        unreachable!()
+    };
+    let row = f
+        .video_formats
+        .iter()
+        .position(|format| format.as_ref().is_some_and(|format| format.id == id));
+    (f, row.unwrap())
+}
+
+unsafe fn asked_for(dialog: &HiddenDialog, f: &MediaFields) -> AddRequest {
+    media_request(dialog.hwnd, dialog.error_line(), dialog.app(), f).unwrap()
+}
+
+const SAVED_AS_MKV: &str = "Saved as MKV";
+
+#[test]
+fn every_quality_the_picker_lists_shows_the_container_it_is_saved_in() {
+    in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
+        load_mixed_codecs(dialog);
+        let DialogKind::Media(f) = dialog.kind() else {
+            unreachable!()
+        };
+        // Up and down the list, so that every quality follows one of each kind.
+        let rows = 0..f.video_formats.len();
+        for row in rows.clone().chain(rows.rev()) {
+            pick(dialog, M_FORMAT, row);
+            let label = selected_text(f.format);
+            let context = format!("modern {in_modern}: {label}");
+            let vp9 = f.video_formats[row]
+                .as_ref()
+                .is_some_and(|format| format.video_codec.as_deref() == Some("vp9"));
+            let container = if vp9 { "mkv" } else { "mp4" };
+            assert_eq!(label.contains("MKV only"), vp9, "{context}");
+            let output = selected_text(f.kind);
+            assert_eq!(output, format!("{} video", container.to_uppercase()));
+            assert_eq!(text(f.name), format!("Film.{container}"), "{context}");
+            assert_eq!(text(f.size).contains(SAVED_AS_MKV), vp9, "{context}");
+            let request = asked_for(dialog, f);
+            assert_eq!(request.container.as_deref(), Some(container), "{context}");
+            assert_eq!(
+                request.filename.as_deref(),
+                Some(format!("Film.{container}").as_str()),
+                "{context}"
+            );
+            assert!(!crate::media::needs_mkv(&request, &f.info), "{context}");
+            assert!(
+                !crate::media::selected_formats(&request, &f.info).is_empty(),
+                "{context}"
+            );
+        }
+    });
+}
+
+thread_local! {
+    /// The windows whose text a screen reader was told of.
+    static ALERTS: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
+}
+
+unsafe extern "system" fn keep_alert(
+    _: HWINEVENTHOOK,
+    _: u32,
+    hwnd: HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
+    ALERTS.with_borrow_mut(|alerts| alerts.push(hwnd));
+}
+
+#[test]
+fn picking_mp4_for_a_quality_it_cannot_hold_keeps_mkv_and_says_why() {
+    in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
+        load_mixed_codecs(dialog);
+        let (f, vp9) = picker(dialog, "313");
+        let (_, avc) = picker(dialog, "137");
+        let shown = || (selected_text(f.kind), text(f.size).contains(SAVED_AS_MKV));
+        let hook = SetWinEventHook(
+            EVENT_SYSTEM_ALERT,
+            EVENT_SYSTEM_ALERT,
+            GetModuleHandleW(null()),
+            Some(keep_alert),
+            GetCurrentProcessId(),
+            GetCurrentThreadId(),
+            WINEVENT_INCONTEXT,
+        );
+        assert!(!hook.is_null());
+        // How often the reason was read out since the last call.
+        let read_out = || {
+            ALERTS
+                .take()
+                .into_iter()
+                .filter(|window| *window == f.size)
+                .count()
+        };
+        read_out();
+        pick(dialog, M_FORMAT, vp9);
+        assert_eq!(shown(), ("MKV video".into(), true));
+        assert_eq!(read_out(), 1, "modern {in_modern}");
+        pick(dialog, M_KIND, 0);
+        assert_eq!(shown(), ("MKV video".into(), true), "modern {in_modern}");
+        assert_eq!(read_out(), 1, "modern {in_modern}");
+        // Closing the list or leaving it is not a choice.
+        for code in [CBN_CLOSEUP, CBN_KILLFOCUS] {
+            let notice = (code as usize) << 16 | M_KIND as usize;
+            SendMessageW(dialog.hwnd, WM_COMMAND, notice, 0);
+        }
+        assert_eq!(read_out(), 0, "modern {in_modern}");
+        pick(dialog, M_FORMAT, avc);
+        assert_eq!(shown(), ("MP4 video".into(), false));
+
+        // MKV the user picked stays for every quality.
+        pick(dialog, M_KIND, 1);
+        for row in [vp9, avc, 0] {
+            pick(dialog, M_FORMAT, row);
+            assert_eq!(shown(), ("MKV video".into(), false));
+            assert_eq!(text(f.name), "Film.mkv");
+        }
+        assert_eq!(read_out(), 0, "modern {in_modern}");
+        UnhookWinEvent(hook);
+    });
+}
+
+#[test]
+fn an_opus_track_moves_an_mp4_video_to_mkv_and_back() {
+    in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
+        load_mixed_codecs(dialog);
+        let (f, avc) = picker(dialog, "137");
+        pick(dialog, M_FORMAT, avc);
+        let track = |id: &str| f.audio_values.iter().position(|value| value.id == id);
+        let select = |id: &str, selected: usize| {
+            SendMessageW(
+                f.audio_tracks,
+                LB_SETSEL,
+                selected,
+                track(id).unwrap() as isize,
+            );
+            let changed = (LBN_SELCHANGE as usize) << 16 | ID_MEDIA_AUDIO_TRACKS as usize;
+            SendMessageW(dialog.hwnd, WM_COMMAND, changed, 0);
+            asked_for(dialog, f).container
+        };
+        assert_eq!(select("251", 1).as_deref(), Some("mkv"), "{in_modern}");
+        assert!(text(f.size).contains(SAVED_AS_MKV), "{in_modern}");
+        assert_eq!(select("140", 1).as_deref(), Some("mkv"), "{in_modern}");
+        assert_eq!(select("251", 0).as_deref(), Some("mp4"), "{in_modern}");
+    });
+}
+
+#[test]
+fn a_playlist_keeps_mp4_for_a_quality_that_only_limits_its_height() {
+    in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
+        load_mixed_codecs(dialog);
+        let (f, vp9) = picker(dialog, "313");
+        pick(dialog, M_FORMAT, vp9);
+        set_text(f.playlist_items, "1-3");
+        assert_eq!(selected_text(f.kind), "MP4 video", "modern {in_modern}");
+        let request = asked_for(dialog, f);
+        assert_eq!(request.container.as_deref(), Some("mp4"));
+        assert_eq!(request.max_height, Some(2160));
+        set_text(f.playlist_items, "");
+        assert_eq!(selected_text(f.kind), "MKV video", "modern {in_modern}");
+    });
+}
+
+#[test]
+fn mkv_that_took_the_place_of_mp4_is_not_the_container_of_the_next_video() {
+    in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
+        load_mixed_codecs(dialog);
+        let (f, vp9) = picker(dialog, "313");
+        let remembered = || {
+            let request = asked_for(dialog, f);
+            assert_eq!(request.container.as_deref(), Some("mkv"));
+            keep_media_choice(dialog.hwnd, dialog.app(), f, &request);
+            dialog.app().snapshot().settings.last_video_container
+        };
+        pick(dialog, M_FORMAT, vp9);
+        assert_eq!(remembered(), "mp4", "modern {in_modern}");
+        pick(dialog, M_KIND, 1);
+        assert_eq!(remembered(), "mkv", "modern {in_modern}");
+    });
+}
+
+#[test]
+fn a_remembered_mp4_choice_is_queued_by_itself_only_for_a_video_mp4_can_hold() {
+    in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
+        let mut only_vp9 = crate::media::mixed_codec_analysis();
+        only_vp9
+            .formats
+            .retain(|format| ["251", "313"].contains(&format.id.as_str()));
+        for (info, output, queued) in [
+            (only_vp9, "MKV video", false),
+            (crate::media::mixed_codec_analysis(), "MP4 video", true),
+        ] {
+            let DialogKind::Media(f) = &mut (*dialog.raw).kind else {
+                unreachable!()
+            };
+            f.auto_queue = true;
+            f.populated = false;
+            combo_select(f.kind, 0);
+            let mut snapshot = dialog.app().snapshot();
+            snapshot.media = Some(info);
+            f.inspect_generation = snapshot.inspect_generation;
+            refresh_media(&*dialog.raw, f, &snapshot);
+            assert_eq!(selected_text(f.kind), output, "modern {in_modern}");
+            let mut posted: MSG = zeroed();
+            let found = PeekMessageW(&mut posted, dialog.hwnd, WM_COMMAND, WM_COMMAND, PM_REMOVE)
+                != 0
+                && posted.wParam == M_QUEUE as usize;
+            assert_eq!(found, queued, "modern {in_modern}: {output}");
+        }
+    });
 }
 
 #[test]

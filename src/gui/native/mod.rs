@@ -8540,6 +8540,9 @@ struct MediaFields {
     name: HWND,
     kind: HWND,
     kind_values: Vec<(DownloadKind, Option<String>)>,
+    /// Whether the output list shows MKV in place of the MP4 it was set to, because MP4 cannot
+    /// hold the selected streams.
+    mkv_for_mp4: bool,
     format: HWND,
     audio: HWND,
     audio_tracks: HWND,
@@ -9965,6 +9968,7 @@ unsafe fn show_media_picker(
                 name: null_mut(),
                 kind: null_mut(),
                 kind_values: Vec::new(),
+                mkv_for_mp4: false,
                 format: null_mut(),
                 audio: null_mut(),
                 audio_tracks: null_mut(),

@@ -1239,11 +1239,17 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                 }
             }
             M_KIND => {
+                // The user's own choice, MKV included, takes the place of an earlier one.
+                if _code == CBN_SELCHANGE as u16 {
+                    f.mkv_for_mp4 = false;
+                }
+                fit_media_output(f);
                 layout_dialog(dlg);
                 update_media_queue_enabled(dlg.hwnd, f, &dlg.app.snapshot());
-                refresh_media_size(f);
             }
-            M_FORMAT | ID_MEDIA_AUDIO_TRACKS => refresh_media_size(f),
+            M_FORMAT | ID_MEDIA_AUDIO_TRACKS | M_PLAYLIST | M_PLAYLIST_ITEMS if f.populated => {
+                fit_media_output(f);
+            }
             ID_MEDIA_EXTERNAL_ADD => {
                 if add_external_subtitle(dlg, f) {
                     SetFocus(f.external_url);
