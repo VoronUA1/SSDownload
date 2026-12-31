@@ -733,6 +733,7 @@
   "SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.": "SSDownload menambahkan ekstensi ke Chrome dan Edge sendiri. Saat Anda membuka browser berikutnya, klik <b>Aktifkan ekstensi</b> pada pemberitahuan <b>Ekstensi baru ditambahkan</b>.",
   "SSDownload browser extension": "Ekstensi browser SSDownload",
   "SSDownload could not be started in the background": "SSDownload tidak dapat dimulai di latar belakang",
+  "SSDownload is installing an update and opens when it is done. Try again in a moment.": "SSDownload sedang memasang pembaruan dan akan terbuka setelah selesai. Coba lagi sebentar lagi.",
   "SSDownload could not start:\n\n{error:#}": "SSDownload tidak dapat dimulai:\n\n{error:#}",
   "SSDownload error": "Kesalahan SSDownload",
   "SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).": "SSDownload telah mendaftarkan koneksi ke Firefox. Tambahkan add-on dari Firefox Add-ons (addons.mozilla.org).",

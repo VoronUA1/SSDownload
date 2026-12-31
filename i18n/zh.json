@@ -733,6 +733,7 @@
   "SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.": "SSDownload 会自行将扩展添加到 Chrome 和 Edge。下次打开浏览器时，在 <b>已添加新扩展</b> 提示上点击 <b>启用扩展</b>。",
   "SSDownload browser extension": "SSDownload 浏览器扩展",
   "SSDownload could not be started in the background": "SSDownload 无法在后台启动",
+  "SSDownload is installing an update and opens when it is done. Try again in a moment.": "SSDownload 正在安装更新，完成后会自动打开。请稍后重试。",
   "SSDownload could not start:\n\n{error:#}": "SSDownload 无法启动：\n\n{error:#}",
   "SSDownload error": "SSDownload 错误",
   "SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).": "SSDownload 已注册与 Firefox 的连接。请从 Firefox 附加组件（addons.mozilla.org）添加该附加组件。",

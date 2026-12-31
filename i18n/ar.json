@@ -672,6 +672,7 @@
   "SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.": "يضيف SSDownload الإضافة إلى Chrome وEdge بنفسه. عند فتح المتصفح في المرة القادمة، انقر على <b>تفعيل الإضافة</b> في إشعار <b>تمت إضافة إضافة جديدة</b>.",
   "SSDownload browser extension": "إضافة SSDownload للمتصفح",
   "SSDownload could not be started in the background": "تعذّر تشغيل SSDownload في الخلفية",
+  "SSDownload is installing an update and opens when it is done. Try again in a moment.": "يثبّت SSDownload تحديثًا وسيُفتح عند الانتهاء. حاول مرة أخرى بعد قليل.",
   "SSDownload could not start:\n\n{error:#}": "تعذّر تشغيل SSDownload:\n\n{error:#}",
   "SSDownload error": "خطأ في SSDownload",
   "SSDownload is running": "SSDownload قيد التشغيل",

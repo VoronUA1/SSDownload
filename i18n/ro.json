@@ -733,6 +733,7 @@
   "SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.": "SSDownload adaugă singur extensia în Chrome și Edge. Data viitoare când deschideți browserul, faceți clic pe <b>Activați extensia</b> în notificarea <b>Extensie nouă adăugată</b>.",
   "SSDownload browser extension": "Extensia de browser SSDownload",
   "SSDownload could not be started in the background": "SSDownload nu a putut fi pornit în fundal",
+  "SSDownload is installing an update and opens when it is done. Try again in a moment.": "SSDownload instalează o actualizare și se va deschide la final. Încercați din nou peste câteva momente.",
   "SSDownload could not start:\n\n{error:#}": "SSDownload nu a putut porni:\n\n{error:#}",
   "SSDownload error": "Eroare SSDownload",
   "SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).": "SSDownload a înregistrat conexiunea la Firefox. Adăugați suplimentul din suplimentele Firefox (addons.mozilla.org).",

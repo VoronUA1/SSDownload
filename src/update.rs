@@ -1461,6 +1461,11 @@ fn take_install_failure(paths: &AppPaths) -> Option<String> {
             return None;
         }
     }
+    // Someone has installed that version, or a newer one, after the failure.
+    let running = parse_semver(env!("CARGO_PKG_VERSION"));
+    if parse_semver(&failure.version).is_some_and(|version| Some(version) <= running) {
+        return None;
+    }
     let version = if failure.version.is_empty() {
         String::new()
     } else {
@@ -2479,7 +2484,6 @@ mod tests {
     #[test]
     fn a_watched_start_leaves_its_error_in_the_marker_while_the_helper_watches() {
         let root = temp_root("watched-start");
-        let paths = AppPaths::new(root.clone()).unwrap();
         let marker = root.join(INSTALL_FAILURE_MARKER);
         std::env::set_var(WATCHED_START, &marker);
         let start = WatchedStart::take().expect("the helper's start");
@@ -2492,9 +2496,11 @@ mod tests {
         let young = Some(Duration::from_secs(9));
         assert!(start.leave("the profile is locked", young));
         assert!(start.leave("a later one", young), "the first reason stays");
-        let message = crate::i18n::with_language("en", || take_install_failure(&paths)).unwrap();
-        assert!(message.contains("the profile is locked"), "{message}");
-        assert!(message.contains(env!("CARGO_PKG_VERSION")), "{message}");
+        let left = fs::read_to_string(&marker).unwrap();
+        let left: InstallFailure = serde_json::from_str(&left).unwrap();
+        assert_eq!(left.reason, "the profile is locked");
+        assert_eq!(left.version, env!("CARGO_PKG_VERSION"));
+        fs::remove_file(&marker).unwrap();
 
         // Something held the process before it could count for itself, or its age is unknown.
         for age in [Some(Duration::from_secs(11)), None] {
@@ -3498,6 +3504,19 @@ mod tests {
             serde_json::from_slice(fs::read(&marker).expect("failure marker").as_slice()).unwrap();
         let reason = written["reason"].as_str().unwrap_or_default();
         assert!(reason.contains("Setup exited with code"), "{written}");
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_failed_install_of_a_version_that_runs_by_now_is_not_reported() {
+        let root = temp_root("marker-installed");
+        let paths = AppPaths::new(root.clone()).unwrap();
+        let marker = root.join(INSTALL_FAILURE_MARKER);
+        for version in [env!("CARGO_PKG_VERSION"), "0.0.1"] {
+            fs::write(&marker, failure_text(version, "Setup exited with code 2")).unwrap();
+            assert_eq!(take_install_failure(&paths), None, "{version}");
+            assert!(!marker.exists(), "{version} is not asked about again");
+        }
         fs::remove_dir_all(root).ok();
     }
 

@@ -1375,6 +1375,21 @@ fn spawn_background(paths: &AppPaths) -> Result<()> {
     Ok(())
 }
 
+/// Fails while an install helper works for this profile, and has it open the app in the tray. A
+/// process that waited for the app instead would hold the program Setup has to replace.
+fn leave_to_install_helper(paths: &AppPaths) -> Result<()> {
+    if crate::update::joins_install(paths, true) {
+        bail!(
+            "{}",
+            ui(
+                "SSDownload bir güncelleme kuruyor ve bitince açılacak. Birazdan yeniden deneyin.",
+                "SSDownload is installing an update and opens when it is done. Try again in a moment.",
+            )
+        );
+    }
+    Ok(())
+}
+
 /// Runs the side-effect-free readiness handshake every action shares, starting the desktop
 /// instance when nothing answers yet. Retries here only transmit requests without an action,
 /// so a handoff sent through `send_browser_media` is still written at most once.
@@ -1382,12 +1397,14 @@ pub fn ensure_desktop_ready(paths: &AppPaths) -> Result<BridgeResponse> {
     match transact(paths, None) {
         Ok(response) => Ok(response),
         Err(first_error) => {
+            leave_to_install_helper(paths)?;
             spawn_background(paths)?;
             let deadline = Instant::now() + START_PATIENCE;
             loop {
                 match transact(paths, None) {
                     Ok(response) => return Ok(response),
                     Err(_) if Instant::now() < deadline => {
+                        leave_to_install_helper(paths)?;
                         thread::sleep(Duration::from_millis(100))
                     }
                     Err(_) => {
@@ -1999,6 +2016,36 @@ mod tests {
         SourceIdentity,
     };
     use windows_sys::Win32::Storage::FileSystem::FlushFileBuffers;
+
+    #[test]
+    fn a_handover_during_an_install_ends_at_once_and_has_the_app_opened_after_it() {
+        let root =
+            std::env::temp_dir().join(format!("ssdownload-bridge-helper-{}", uuid::Uuid::new_v4()));
+        let paths = AppPaths::new(root.clone()).unwrap();
+        // This process stands in for the helper.
+        let created = process_started_at(unsafe {
+            windows_sys::Win32::System::Threading::GetCurrentProcess()
+        })
+        .unwrap();
+        let record = root.join("update-helper.txt");
+        let helper = format!("{} {created}\n", std::process::id());
+        std::fs::write(&record, &helper).unwrap();
+
+        let began = Instant::now();
+        let error = crate::i18n::with_language("en", || ensure_desktop_ready(&paths))
+            .expect_err("the app does not run");
+        assert!(began.elapsed() < Duration::from_secs(5), "{error:#}");
+        assert!(
+            error.to_string().contains("installing an update"),
+            "{error:#}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&record).unwrap(),
+            format!("{helper}background\n"),
+            "the helper opens the app in the tray"
+        );
+        std::fs::remove_dir_all(root).ok();
+    }
 
     #[test]
     fn browser_handoffs_accept_bounded_page_markup_and_refuse_a_larger_one() {
