@@ -36,12 +36,38 @@
     enabled = next;
     if (!enabled) seen.clear();
     setObserved(enabled);
+    if (enabled) for (const media of document.querySelectorAll?.("video, audio") || []) observePlayer(media);
     if(changed) send({channel:"ssdownload-observer-ready",capabilities},"*");
   }
-  window.addEventListener("message", control);
+  // The address a player reads its blob source from. A page with several players requests all their
+  // manifests at once, so neither the order nor the time of the requests tells which one an element plays.
+  // video.js does: the player on the element's parent (or on the element itself) names the element it plays
+  // in and the address behind its present source. An element it does not name, as an advertisement's laid
+  // over the film, gets nothing.
+  function observePlayer(media) {
+    if (!enabled) return;
+    try {
+      const blob = media.currentSrc;
+      if (!blob?.startsWith("blob:")) return;
+      for (const owner of [media, media.parentElement]) {
+        if (typeof owner?.player?.tech !== "function") continue;
+        const tech = owner.player.tech(true);
+        if (tech?.el?.() !== media) continue;
+        const url = new URL(tech.currentSrc(), document.baseURI).href;
+        if (/^https?:/.test(url) && url.length <= 16384) send({channel:"ssdownload-observed-player",blob,url}, "*");
+        return;
+      }
+    } catch (_) { /* Page objects are untrusted. */ }
+  }
+  const playerChanged = event => observePlayer(event.target);
+  function listen() {
+    window.addEventListener("message", control);
+    for (const name of ["loadstart", "loadedmetadata", "play"]) window.addEventListener(name, playerChanged, true);
+  }
+  listen();
   // document.open() drops the window's listeners and gives the document another root; without the
   // controls the page would keep the wrapped functions. Adding a listener twice changes nothing.
-  new MutationObserver(() => window.addEventListener("message", control)).observe(document, {childList:true});
+  new MutationObserver(listen).observe(document, {childList:true});
   function hlsRelations(text, base) {
     const relations=[];
     let variant=false;
