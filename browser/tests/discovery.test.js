@@ -208,6 +208,30 @@ test("an advertisement in the film's player under the film's title lends it no p
   assert.deepEqual(await back(false), [[PAGE, "Film A"]], "the film goes on without a request");
 });
 
+// An advertisement that plays in an element of its own over the film's player, as content.js reports it.
+const overlaid = (name, fields = {}) => player({ id: `over-${name}`, element: "over", title: "Advertisement", explicitTitle: true, urls: [`https://ads.example/${name}.mp4`],
+  adSignals: ["ad-title", "ad-container"], played: true, ...fields });
+
+for (const firefox of [false, true]) test(`a film keeps the playlist it requested before several advertisements in ${firefox ? "Firefox" : "Chrome"}`, async () => {
+  const handed = async (waiting, playing, requests = []) => {
+    const h = await openBrowser({ firefox });
+    const step = async (...players) => { await h.advance(500); await h.scan({ players }); };
+    await step(waiting);
+    await h.network({ url: listOf("film"), mime: HLS });
+    await step(waiting, overlaid("one"));
+    await step(waiting, overlaid("two"));
+    await step(waiting, overlaid("two", { active: false, played: false }));
+    for (const name of requests) await h.network({ url: listOf(name), mime: HLS });
+    await step(playing);
+    await h.tile(playing.id);
+    return h.handoffs().at(-1)?.url;
+  };
+  const empty = player({ urls: [], active: false }), film = player({ played: true });
+  assert.equal(await handed(empty, film), listOf("film"), "before the film started");
+  assert.equal(await handed({ ...film, active: false }, film), listOf("film"), "in the middle of the film");
+  assert.equal(await handed(empty, film, ["next"]), listOf("next"), "a playlist requested after the advertisements comes first");
+});
+
 // ---- a page with several players
 
 // A player as content.js reports it; `source` is the address video.js names for the element's blob.

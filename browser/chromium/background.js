@@ -2159,13 +2159,14 @@ async function handleContentMessage(message, sender) {
       && p.element === old.element && p.title === old.title
       && old.urls.every(u => u.startsWith("blob:"))
       && p.urls.length > 0 && p.urls.every(u => u.startsWith("blob:"));
-    const replaced = previous && previous.players.some(old=>old.urls.length && !players.some(p=>sameSource(old, p) || startsOver(old, p)));
+    const ended = previous ? previous.players.filter(old=>old.urls.length && !players.some(p=>sameSource(old, p))) : [];
+    // An advertisement that ends in a player of its own ends no film.
+    const replaced = ended.some(old=>!suspectedAd(old) && !players.some(p=>startsOver(old, p)));
     // What was observed before this belongs to the film that is gone: the new one began when the page changed
     // its address, or else after the last report that still showed the old one.
     const since = otherDocument || replaced ? movedAt ?? previous.updatedAt : previous?.since || 0;
-    // What a player that started over kept is only a fallback for what was seen from this time on.
-    const startedOver = otherDocument || replaced ? undefined
-      : previous?.players.some(old=>old.urls.length && !players.some(p=>sameSource(old, p))) ? previous.updatedAt : previous?.startedOver;
+    // What was kept when a player started over or an advertisement ended is only a fallback for what was seen from this time on.
+    const startedOver = otherDocument || replaced ? undefined : ended.length ? previous.updatedAt : previous?.startedOver;
     if (otherDocument || replaced) {
       const values = mediaByTab.get(tabId);
       if (values) for (const [key,item] of values) if (item.frameId === frameId && (otherDocument
