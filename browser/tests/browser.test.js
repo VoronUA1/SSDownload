@@ -2889,6 +2889,42 @@ test("media under visibility: hidden is reported as concealed and gets no tile",
   assert.deepEqual(h.tiles(), []);
 });
 
+test("a film the page hides while an advertisement plays in its place keeps its tile, a seek-bar preview gets none", async () => {
+  const hidden = rect => Object.assign(playerAt(rect), { currentTime: 0, paused: true, checkVisibility(options) { return options?.visibilityProperty !== true; } });
+  const film = hidden({ left: 40, top: 70, width: 780, height: 440 }), preview = hidden({ left: 300, top: 400, width: 160, height: 90 });
+  const advert = Object.assign(playerAt({ left: 50, top: 80, width: 760, height: 420 }), { currentSrc: "https://ads.example/one.mp4", currentTime: 2, paused: false,
+    getAttribute(name) { return name === "title" ? "Advertisement" : null; } });
+  const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } }, nodes: { "video, audio": [advert, film, preview] } });
+  await vm.runInContext("refreshUsageModes()", h.context);
+  const concealed = () => JSON.parse(vm.runInContext("JSON.stringify(players())", h.context)).map(player => player.concealed);
+  assert.deepEqual(concealed(), [false, false, true]);
+  assert.deepEqual(spots(h), [[48, 78]], "the one tile stands on the film");
+  h.gesture(h.tiles()[0].button);
+  assert.deepEqual([h.sent.at(-1).event, h.sent.at(-1).playerId], ["download-video", vm.runInContext("players()", h.context)[1].id]);
+  advert.paused = true;
+  assert.deepEqual(concealed(), [false, true, true], "no advertisement plays");
+  Object.assign(advert, { paused: false, getAttribute: () => null });
+  assert.deepEqual(concealed(), [false, true, true], "beside a player that is no advertisement");
+});
+
+test("a player in a frame of an ad server gets no tile, one in any other frame does", async () => {
+  const at = async (origin, ancestorOrigins, referrer = "") => {
+    const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } }, location: { href: `${origin}/embed/1`, origin, hostname: new URL(origin).hostname, ancestorOrigins },
+      nodes: { "script[src]": [{ src: "https://video.example/player.js" }] } });
+    h.document.referrer = referrer;
+    h.window.self = h.window;
+    h.window.top = { self: {} };
+    await vm.runInContext("refreshUsageModes()", h.context);
+    return [h.tiles().length, vm.runInContext("collectPlayerSignals().playerScripts", h.context)];
+  };
+  const ads = "https://creatives.adserver.example", site = "https://site.example", video = "https://video.example";
+  assert.deepEqual(await at(video, [ads, site]), [0, false], "the ad server's document holds the player's");
+  assert.deepEqual(await at(ads, [site]), [0, false], "the ad server's own document");
+  assert.deepEqual(await at(video, undefined, `${ads}/`), [0, false], "a browser that names no ancestors");
+  assert.deepEqual(await at(video, [site]), [1, true]);
+  assert.deepEqual(await at(video, undefined, `${site}/advertisement/film`), [1, true], "a page is no ad server for a word in its path");
+});
+
 test("a document without a media element offers its own page and drops the offer with the page", async () => {
   // The double has no media element at all: only the embed address an iframe names.
   const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true }, siteEntries: true },

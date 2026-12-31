@@ -232,6 +232,21 @@ for (const firefox of [false, true]) test(`a film keeps the playlist it requeste
   assert.equal(await handed(empty, film, ["next"]), listOf("next"), "a playlist requested after the advertisements comes first");
 });
 
+test("an advertisement never carries the title of the page and is taken by explicit choice alone", async () => {
+  const clip = { url: "https://ads.example/clip.mp4", type: "media", mime: "video/mp4" };
+  for (const [frame, title] of [[0, "Film"], [3, "Film"], [3, ""]]) {
+    const h = await openBrowser({ tabs: [{ id: 7, url: PAGE, title: "Film", frames: [{ frameId: 3, url: "https://video.example/embed/1" }] }] });
+    await h.network({ ...clip, frame });
+    await h.scan({ frame, title, players: [player({ title, urls: [clip.url], adSignals: ["ad-frame"] })] });
+    assert.match(String((await h.tile("1", { frame })).error), /\bad\b/i);
+    await h.advance(1000);
+    const entry = h.entry(/^1\. /);
+    assert.doesNotMatch(entry.title, /Film/);
+    await h.click(entry);
+    assert.deepEqual(h.handoffs().map(({ url, filename }) => [url, filename]), [[clip.url, null]]);
+  }
+});
+
 // ---- a page with several players
 
 // A player as content.js reports it; `source` is the address video.js names for the element's blob.

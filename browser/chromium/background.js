@@ -553,10 +553,10 @@ function descriptiveTitle(value, host, siteNames = []) {
   return title;
 }
 
-// Two independent signs, or a title that says nothing but "Advertisement": ad libraries add such an
-// element before it has an address, with no other mark. offersMedia() in content.js decides alike.
+// Two independent signs, or one that leaves no doubt: a title that says nothing but "Advertisement", which ad libraries
+// give an element before it has an address, or the frame of an ad server. suspectedAd() in content.js decides alike.
 function suspectedAd(player) {
-  return player.adSignals.length >= 2 || player.adSignals.includes("ad-title");
+  return player.adSignals.length >= 2 || player.adSignals.includes("ad-title") || player.adSignals.includes("ad-frame");
 }
 function videoRecords(tabId) {
   const items = [...(mediaByTab.get(tabId)?.values() || [])].filter(s => ["hls","dash","video","audio","blob","webrtc"].includes(s.kind)
@@ -614,7 +614,8 @@ function videoRecords(tabId) {
       const descriptiveTabTitle=descriptiveTitle(frame.tabTitle,topHost,top?.siteNames);
       const sourcedPlayers=shown.filter(p=>p.urls.length || p.active || p.played);
       const contentPlayers=sourcedPlayers.filter(p=>!suspectedAd(p) && !(p.loop && p.muted && !p.userActivated));
-      const onePlayer=(contentPlayers.length || sourcedPlayers.length)===1;
+      // The page's title belongs to its film, never to an advertisement.
+      const onePlayer=!ad && (contentPlayers.length || sourcedPlayers.length)===1;
       const distinctPlayerTitle=player.title && player.title!==frameTitle && player.title!==frame.tabTitle && !/^(?:video|player|embed|master|index|manifest|stream|hls|dash)$/i.test(player.title.trim()) && !PLACEHOLDER_TITLE.test(player.title.trim());
       const title = player.explicitTitle ? player.title : onePlayer && descriptiveFrameTitle ? frameTitle : onePlayer ? (frame.tabTitle || player.title) : distinctPlayerTitle ? player.title : t("playerTitleFallback", player.id);
       // Only a title that names content is a suggestion for the file name (see suggestedFilename).
@@ -2127,7 +2128,7 @@ async function handleContentMessage(message, sender) {
     const documentId = String(sender.documentId || message.documentId || "").slice(0,100);
     // The app would fetch a subtitle from inside the user's network, where a public page cannot reach.
     const inNetwork=privateHost(new URL(frameUrl).hostname);
-    const allowedAdSignals=new Set(["player-identity","ad-title","ad-container","request-host","promotional-link","playback-pattern","skip-control"]);
+    const allowedAdSignals=new Set(["player-identity","ad-title","ad-container","request-host","promotional-link","playback-pattern","skip-control","ad-frame"]);
     const players = message.players.slice(0,100).map(p => {
       const id=String(p.id).slice(0,100);
       const tracks=(Array.isArray(p.tracks)?p.tracks:[]).slice(0,32).flatMap(track=>{

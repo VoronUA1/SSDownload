@@ -147,6 +147,18 @@ const AD_ADDRESS = /(?:^|[/?&._-])(?:doubleclick|adserver|advertisement|dclk_vid
 function isAdBox(node) {
   return AD_BOX_NAME.test(`${node.id || ""} ${typeof node.className === "string" ? node.className : ""}`);
 }
+// A document in a frame below an ad server's shows what that server chose, whatever its own address is.
+// A browser that names no ancestors still has the referrer: the document that holds the frame.
+function inAdFrame() {
+  if (topLevelDocument()) return false;
+  const around = location.ancestorOrigins ? [...location.ancestorOrigins] : [document.referrer];
+  return [location.origin, ...around].some(address => AD_ADDRESS.test(String(address).split("/", 3).join("/")));
+}
+// Two independent signs, or one that leaves no doubt: a title that says nothing but "Advertisement", which ad libraries
+// give an element before it has an address, or the frame of an ad server. suspectedAd() in background.js decides alike.
+function suspectedAd(player) {
+  return player.adSignals.length >= 2 || player.adSignals.includes("ad-title") || player.adSignals.includes("ad-frame");
+}
 function inAdBox(node) {
   for (let box = node; box; box = box.parentElement) if (isAdBox(box)) return true;
   return false;
@@ -160,7 +172,7 @@ function showsPlayer(node) {
   return node.checkVisibility?.() !== false && (!rect || roomForPlayer(rect.width, rect.height));
 }
 function collectPlayerSignals(containers = queryMediaRoots(PLAYER_CONTAINER_SELECTOR)) {
-  if (!topLevelDocument() && typeof innerWidth === "number" && typeof innerHeight === "number" && !roomForPlayer(innerWidth, innerHeight)) {
+  if (inAdFrame() || (!topLevelDocument() && typeof innerWidth === "number" && typeof innerHeight === "number" && !roomForPlayer(innerWidth, innerHeight))) {
     return {embeds: [], hiddenEmbeds: [], containers: false, playerScripts: false};
   }
   const embeds = [], hiddenEmbeds = [], seen = new Set();
@@ -399,10 +411,18 @@ function tileFits(media, rect) {
   return rect.width >= TILE_MIN_WIDTH && rect.height >= (audio ? TILE_MIN_AUDIO_HEIGHT : TILE_MIN_VIDEO_HEIGHT);
 }
 
+// Whether two elements share at least half of the larger one's box. A small seek-bar preview below an advertisement does not.
+function samePlace(one, other) {
+  const a = one.getBoundingClientRect(), b = other.getBoundingClientRect();
+  const width = Math.min(a.right, b.right) - Math.max(a.left, b.left), height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return width > 0 && height > 0 && width * height * 2 >= Math.max(a.width * a.height, b.width * b.height);
+}
+
 // What the last scan found. Repaints and scroll frames read it: only a scan searches the document.
 let scanned = { media: [], players: [], signals: null, containers: [] };
 function players(found = queryMediaRoots("video, audio")) {
-  return found.map(media => {
+  const adFrame = inAdFrame();
+  const list = found.map(media => {
     const current = media.currentSrc || media.src || "";
     const identity=playerIdentity(media);
     const rect = media.getBoundingClientRect?.();
@@ -419,6 +439,7 @@ function players(found = queryMediaRoots("video, audio")) {
     if (promotionalLink) adSignals.push("promotional-link");
     if (media.autoplay && media.loop && (media.muted || media.defaultMuted)) adSignals.push("playback-pattern");
     if (hasSkipAdControl(media)) adSignals.push("skip-control");
+    if (adFrame) adSignals.push("ad-frame");
     const elementTitle=media.getAttribute("title") || media.getAttribute("data-title") || "";
     // Media under `visibility: hidden` (a seek-bar preview the player keeps loaded) is laid out
     // but not shown, which checkVisibility() without options does not see.
@@ -432,6 +453,12 @@ function players(found = queryMediaRoots("video, audio")) {
       loop:media.loop===true, muted:media.muted===true || media.volume===0,
       userActivated:Date.now()-lastUserGestureAt<15000, adSignals,tracks:playerTracks(media,identity.id)};
   });
+  // A page can hide its film while an advertisement plays in the same place. That film is still the one the user came for.
+  const adverts = found.filter((_, index) => list[index].active && list[index].visible && !list[index].concealed && suspectedAd(list[index]));
+  list.forEach((player, index) => {
+    if (player.concealed && player.urls.length && !suspectedAd(player) && adverts.some(advert => samePlace(advert, found[index]))) player.concealed = false;
+  });
+  return list;
 }
 
 // Everything the script draws stands in a host element of its own, behind a closed shadow root:
@@ -1054,7 +1081,7 @@ function offersPage() {
 // for that case instead.
 function offersMedia(node, player) {
   return (node.tagName !== "AUDIO" || usageModes.audio) && (player.urls.length > 0 || player.active || player.played)
-    && !player.concealed && player.adSignals.length < 2 && !player.adSignals.includes("ad-title") && !hiddenMedia.has(node) && node.checkVisibility?.() !== false;
+    && !player.concealed && !suspectedAd(player) && !hiddenMedia.has(node) && node.checkVisibility?.() !== false;
 }
 
 // Puts a tile into the host that belongs to its player: the page's own, or one inside the modal
