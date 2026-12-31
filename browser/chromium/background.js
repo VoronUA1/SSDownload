@@ -848,6 +848,10 @@ if(api.webRequest.onBeforeRedirect) api.webRequest.onBeforeRedirect.addListener(
   saveSession();
 },{urls:["http://*/*","https://*/*"],types:["media","xmlhttprequest","other","sub_frame"]});
 
+// No Content and Reset Content: by definition the answer carries no content (after a 205 an empty body may
+// follow), so it is no media source.
+function hasNoContent(status) { return status === 204 || status === 205; }
+
 // A text/plain (or extensionless) manifest is identified only after the player
 // consumes its body. Join the earlier request by exact URL AND document context.
 function observedSourceContext(tabId, sender, sourceUrl, pageUrl) {
@@ -856,7 +860,7 @@ function observedSourceContext(tabId, sender, sourceUrl, pageUrl) {
   const documentId=sender.documentId || frame?.documentId;
   const clean=withoutHash(sourceUrl);
   for(const context of [...requestContexts.values()].reverse()) {
-    if(context.tabId!==tabId || context.frameId!==frameId || withoutHash(context.url)!==clean
+    if(context.tabId!==tabId || context.frameId!==frameId || withoutHash(context.url)!==clean || hasNoContent(context.status)
       || Date.now()-context.observedAt>REQUEST_CONTEXT_MAX_AGE || context.observedAt<(frame?.since || 0)) continue;
     if(context.documentId ? context.documentId!==documentId
       : !pageUrl || context.documentUrl!==pageUrl) continue;
@@ -1013,6 +1017,7 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
     }
     return;
   }
+  if (hasNoContent(details.statusCode)) return;
   // A navigation of the tab is no request of the document it shows. Firefox names the one that asked for
   // it only as `originUrl`; an address the browser opened itself is its own page.
   const navigation = details.type !== "main_frame" ? null : openedByBrowser(details) ? "browser" : "page";

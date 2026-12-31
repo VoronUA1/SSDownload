@@ -3546,6 +3546,66 @@ test("a concealed seek preview neither offers itself nor makes the shown blob pl
   assert.deepEqual(state.videos.map(v=>[v.videoId.split(':').pop(),v.url]),[['main','https://cdn.example/main.m3u8']]);
 });
 
+// An embedded player that asks two servers for the manifest of its film. `answers` lists
+// what came back: `empty` from the first server, `master` and its `variant` from the second.
+async function playerWithAnswers(answers) {
+  const pageUrl='https://embed.example/player/x1.html?video=v1&mute=true';
+  const master='https://director.example/cdn/manifest/video/v1.m3u8?sec=token-1';
+  const variant='https://vod.example/sec2(token-2)/video/1/2/3_mp4_h264_aac.m3u8#cell=cf3';
+  const h=backgroundHarness({fetch:async url=>url===master
+    ?new Response(`#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=460560,RESOLUTION=512x288\n${variant}\n`):new Response(null,{status:204})});
+  const report={channel:'ssdownload-content',documentId:'d',pageUrl,pageTitle:'Film',
+    players:[{id:'1',urls:['blob:https://embed.example/film'],visible:true,active:true,played:true}]};
+  await h.content({...report,event:'scan',sources:[]},7,3);
+  const urls={empty:'https://start.example/cdn/manifest/video/v1.m3u8?af=2%2C7&vv=1%2C2&mm=video%2Fmp4',master,variant};
+  for(const [index,[name,statusCode]] of answers.entries()) {
+    const request={tabId:7,frameId:3,documentId:'d',documentUrl:pageUrl,type:'xmlhttprequest',method:'GET',requestId:String(index),url:urls[name]};
+    await h.events.beforeHeaders.listeners[0]({...request,requestHeaders:[]});
+    await h.events.headers.listeners[0]({...request,statusCode,responseHeaders:name==='empty'?[]:[{name:'content-type',value:'application/vnd.apple.mpegurl'}]});
+    // The browser lists every finished request to the page, also one without content.
+    await h.content({channel:'ssdownload-content',event:'resource',documentId:'d',pageUrl,sources:[{url:urls[name],contentType:'',kind:'url',pageUrl}]},7,3);
+  }
+  const state=await h.state(7);
+  const reply=await h.content({...report,event:'download-video',mediaKind:'video',playerId:'1',sources:[]},7,3);
+  return {pageUrl,master,state,reply,handoff:h.nativeRequests.find(request=>request?.action?.type==='browser_media')?.action.request};
+}
+
+for(const status of [204,205]) {
+  test(`an answer without content (${status}) does not make the player ambiguous`,async()=>{
+    for(const answers of [[['empty',status],['master',200],['variant',200]],[['master',200],['variant',200],['empty',status]]]) {
+      const {master,state,reply,handoff}=await playerWithAnswers(answers);
+      assert.deepEqual(state.candidates.map(v=>v.url),[],'nothing is left to choose between');
+      assert.deepEqual(state.videos.map(v=>v.url),[master]);
+      assert.equal(reply?.ok,true,reply?.error);
+      assert.equal(handoff.url,master,'the button hands over the stream that has content');
+    }
+  });
+
+  test(`a player whose only answer had no content (${status}) is offered through its page`,async()=>{
+    const {pageUrl,state,reply,handoff}=await playerWithAnswers([['empty',status]]);
+    assert.deepEqual(state.videos.map(v=>[v.kind,v.url]),[['page',pageUrl]]);
+    assert.equal(reply?.ok,true,reply?.error);
+    assert.equal(handoff.url,pageUrl);
+  });
+}
+
+test('a preflight answered without content does not hide the request it was sent for',async()=>{
+  const h=backgroundHarness();
+  const pageUrl='https://embed.example/player',url='https://api.example/stream/v1';
+  const report={channel:'ssdownload-content',documentId:'d',pageUrl,pageTitle:'Film',
+    players:[{id:'1',urls:['blob:https://embed.example/film'],visible:true,active:true}]};
+  await h.content({...report,event:'scan',sources:[]});
+  const request={tabId:7,frameId:0,documentId:'d',documentUrl:pageUrl,type:'xmlhttprequest',url};
+  const headers=h.events.headers.listeners[0];
+  await h.events.beforeHeaders.listeners[0]({...request,method:'GET',requestId:'get',requestHeaders:[{name:'Referer',value:pageUrl}]});
+  await headers({...request,method:'OPTIONS',requestId:'preflight',statusCode:204,responseHeaders:[]});
+  await headers({...request,method:'GET',requestId:'get',statusCode:200,responseHeaders:[{name:'content-type',value:'text/plain'}]});
+  await h.content({channel:'ssdownload-content',event:'manifest',documentId:'d',pageUrl,manifest:{url,kind:'hls',relations:[],children:[]},
+    sources:[{url,contentType:'application/vnd.apple.mpegurl',pageUrl}]});
+  const state=await h.state(7);
+  assert.deepEqual(state.videos.map(v=>[v.kind,v.url,v.requestHeaders.referer]),[['hls',url,pageUrl]]);
+});
+
 test("a 403 player document cannot promote its Service video as a verified episode",async()=>{
   const h=backgroundHarness();
   await h.events.headers.listeners[0]({tabId:7,frameId:2,type:'sub_frame',documentId:'d',statusCode:403,url:'https://frame.example/iframe',responseHeaders:[]});
