@@ -4308,7 +4308,7 @@ test("generic branded player frame titles fall back to the tab title even beside
   assert.equal(state.videos[0].titleSource, "tab");
 });
 
-test("the type of a response hides a .m3u8 address only when it was a successful answer to a request no player owns", async () => {
+test("a page answered at a .m3u8 address hides it unless the request was refused or a player owns the address", async () => {
   const pageUrl = "https://site.example/watch";
   const url = "https://cdn.example/film.m3u8";
   const offered = async ({ statusCode, owned }) => {
@@ -4322,7 +4322,10 @@ test("the type of a response hides a .m3u8 address only when it was a successful
     return (await h.state(7)).videos.map(item => [item.kind, item.url]);
   };
   assert.deepEqual(await offered({ statusCode: 200, owned: false }), [["page", pageUrl]]);
+  assert.deepEqual(await offered({ statusCode: 404, owned: false }), [["page", pageUrl]]);
+  // The page of a refused request describes the refusal, not the address.
   assert.deepEqual(await offered({ statusCode: 401, owned: false }), [["hls", url]]);
+  assert.deepEqual(await offered({ statusCode: 403, owned: false }), [["hls", url]]);
   assert.deepEqual(await offered({ statusCode: 200, owned: true }), [["hls", url]]);
 });
 

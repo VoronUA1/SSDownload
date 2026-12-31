@@ -1002,7 +1002,7 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
   let requestContext=requestContexts.get(`${details.tabId}\n${details.requestId}`);
   if(!requestContext && !["main_frame","sub_frame"].includes(details.type)) requestContext=rememberUnavailableContext(details);
   const mime = contentType(details.responseHeaders);
-  if(requestContext && requestContext.url===details.url) { requestContext.status=details.statusCode; requestContext.contentType=details.statusCode>=200 && details.statusCode<300?mime:""; requestContext.role=relatedRole(details.tabId,details.frameId,details.url)||requestContext.role; }
+  if(requestContext && requestContext.url===details.url) { requestContext.status=details.statusCode; requestContext.contentType=[401,403].includes(details.statusCode)?"":mime; requestContext.role=relatedRole(details.tabId,details.frameId,details.url)||requestContext.role; }
   const sizeHeader=(details.responseHeaders||[]).find(header=>header.name.toLowerCase()==="content-length");
   const size=Number(sizeHeader?.value);
   if ((!(isHlsMime(mime) || isDashMime(mime)) && technicalResource(details.url, mime)) || ["init","segment"].includes(relatedRole(details.tabId,details.frameId,details.url))) return;
