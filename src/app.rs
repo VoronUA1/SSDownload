@@ -19,6 +19,7 @@ struct Inner {
     engine: Engine,
     ui: Mutex<UiState>,
     shutdown: AtomicBool,
+    updates: crate::update::UpdateState,
 }
 /// A browser hand-over for which the user chose a download that was in the list already.
 struct AnsweredAsk {
@@ -205,6 +206,7 @@ impl App {
                 paths,
                 engine,
                 shutdown: AtomicBool::new(false),
+                updates: crate::update::UpdateState::default(),
                 ui: Mutex::new(UiState {
                     media: None,
                     inspecting: false,
@@ -277,6 +279,23 @@ impl App {
     }
     pub fn paths(&self) -> &AppPaths {
         &self.inner.paths
+    }
+    /// Asks the main window to exit, as `Action::Quit` does, for the app itself: an update that
+    /// this exit installs stays.
+    pub(crate) fn request_quit(&self) {
+        self.inner
+            .ui
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .quit_requested = true;
+    }
+    pub(crate) fn updates(&self) -> &crate::update::UpdateState {
+        &self.inner.updates
+    }
+    /// Whether the computer shuts down or the user signs out, also when only a completion action
+    /// has asked for it so far.
+    pub(crate) fn computer_shuts_down(&self) -> bool {
+        crate::update::session_ending() || self.inner.engine.computer_shuts_down()
     }
     pub(crate) fn quit_requested(&self) -> bool {
         self.inner
@@ -663,6 +682,18 @@ impl App {
         &self,
         mut action: Action,
     ) -> Result<crate::model::CommandResult> {
+        match action {
+            // Another program asks: a Setup, winget or an uninstall. It counts during an exit too.
+            Action::Quit => {
+                self.inner.updates.withdraw();
+                self.request_quit();
+                return Ok(crate::model::CommandResult::default());
+            }
+            Action::ShowWindow | Action::Status => {
+                crate::update::report_install_failure(self.paths());
+            }
+            _ => {}
+        }
         let result = (|| {
             if self.inner.shutdown.load(Ordering::Acquire) {
                 bail!(
@@ -888,8 +919,8 @@ impl App {
             );
         }
         match action {
-            // Result-producing actions are handled by `dispatch_result`.
-            Action::Log { .. } | Action::Diagnose { .. } => {}
+            // Result-producing actions and the quit are handled by `dispatch_result`.
+            Action::Log { .. } | Action::Diagnose { .. } | Action::Quit => {}
             Action::Capabilities
             | Action::AddStatus { .. }
             | Action::BeginSourceRefresh { .. }
@@ -1438,13 +1469,6 @@ impl App {
             Action::ShowWindow => {
                 let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
                 ui.show_window_seq = ui.show_window_seq.wrapping_add(1);
-            }
-            Action::Quit => {
-                self.inner
-                    .ui
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .quit_requested = true;
             }
         }
         Ok(())

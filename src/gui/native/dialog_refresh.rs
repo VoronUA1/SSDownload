@@ -42,11 +42,12 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
     };
     let dlg_ptr = dlg as *mut DialogUi;
     match &mut (*dlg_ptr).kind {
-        // Only the wizard that opens before the main window runs this timer.
-        DialogKind::Wizard(_) if snapshot.quit_requested => {
+        // The first page runs this timer only when it opens before the main window.
+        DialogKind::Wizard(_) | DialogKind::WizardTools(_) if snapshot.quit_requested => {
             DestroyWindow(dlg.hwnd);
             return;
         }
+        DialogKind::WizardTools(f) => refresh_wizard_tools(dlg, f, &snapshot),
         DialogKind::Queues(f) => refresh_completion_countdown(dlg.hwnd, f, &snapshot),
         DialogKind::Crawler(f) if !adding => {
             if let Some((_, receiver)) = &f.pending {
@@ -180,6 +181,49 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
         }
     }
 }
+/// Whether the bar of a job in `state` is red.
+fn bar_stopped(state: JobState) -> bool {
+    matches!(state, JobState::Failed | JobState::Cancelled)
+}
+
+/// Shows `position` on a progress bar in the colour of `state`; `None` is work without a size,
+/// for which the bar moves.
+pub(super) unsafe fn show_bar(bar: HWND, position: Option<usize>, state: Option<JobState>) {
+    let moving = position.is_none();
+    let style = GetWindowLongW(bar, GWL_STYLE) as u32;
+    if (style & PBS_MARQUEE != 0) != moving {
+        let style = if moving {
+            style | PBS_MARQUEE
+        } else {
+            style & !PBS_MARQUEE
+        };
+        SetWindowLongW(bar, GWL_STYLE, style as i32);
+        SendMessageW(
+            bar,
+            PBM_SETMARQUEE,
+            moving as usize,
+            SWEEP_FRAME_MS as isize,
+        );
+    }
+    if let Some(position) = position {
+        if SendMessageW(bar, PBM_GETPOS, 0, 0) as usize != position {
+            SendMessageW(bar, PBM_SETPOS, position, 0);
+        }
+    }
+    if modern() {
+        set_progress_state(bar, state);
+    } else {
+        let bar_state = if state.is_some_and(bar_stopped) {
+            PBST_ERROR
+        } else {
+            PBST_NORMAL
+        };
+        if SendMessageW(bar, PBM_GETSTATE, 0, 0) as u32 != bar_state {
+            SendMessageW(bar, PBM_SETSTATE, bar_state as usize, 0);
+        }
+    }
+}
+
 /// The job this window is showing: the entry at the selected row of the exact
 /// ids its handoff queued, in the engine's own order. Never a list position of
 /// the main window and never the newest job.
@@ -386,40 +430,15 @@ pub(super) unsafe fn refresh_job_view(
         f.action_label = action_label.to_string();
         relayout = true;
     }
-    // The work after the download has no size: a full bar would look finished, so the bar
-    // moves instead.
-    let style = GetWindowLongW(f.progress, GWL_STYLE) as u32;
-    if (style & PBS_MARQUEE != 0) != processing {
-        let style = if processing {
-            style | PBS_MARQUEE
-        } else {
-            style & !PBS_MARQUEE
-        };
-        SetWindowLongW(f.progress, GWL_STYLE, style as i32);
-        SendMessageW(
-            f.progress,
-            PBM_SETMARQUEE,
-            processing as usize,
-            SWEEP_FRAME_MS as isize,
-        );
-    }
-    // A failed or cancelled job's bar is red and full, as in the main list.
-    let stopped = job_view_job(snapshot, f)
-        .is_some_and(|job| matches!(job.state, JobState::Failed | JobState::Cancelled));
-    if !processing {
-        let target_pos = if stopped { 1000 } else { percent };
-        if SendMessageW(f.progress, PBM_GETPOS, 0, 0) as usize != target_pos {
-            SendMessageW(f.progress, PBM_SETPOS, target_pos, 0);
-        }
-    }
-    if modern() {
-        set_progress_state(f.progress, job_view_job(snapshot, f).map(|job| job.state));
+    // A failed or cancelled job's bar is full, as in the main list. The work after the download
+    // has no size: a full bar would look finished, so the bar moves instead.
+    let state = job_view_job(snapshot, f).map(|job| job.state);
+    let position = if state.is_some_and(bar_stopped) {
+        1000
     } else {
-        let bar_state = if stopped { PBST_ERROR } else { PBST_NORMAL };
-        if SendMessageW(f.progress, PBM_GETSTATE, 0, 0) as u32 != bar_state {
-            SendMessageW(f.progress, PBM_SETSTATE, bar_state as usize, 0);
-        }
-    }
+        percent
+    };
+    show_bar(f.progress, (!processing).then_some(position), state);
     enable_control(f.action, can_control);
     enable_control(f.cancel, can_cancel);
     enable_control(f.open_file, can_open);

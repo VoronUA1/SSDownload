@@ -15,6 +15,7 @@ unsafe fn place_controls(dlg: &DialogUi) {
     let actual_height = r.bottom;
     let logical_height = match &dlg.kind {
         DialogKind::Wizard(f) => wizard_content_height(f.intro_lines, f.caption_lines, modern()),
+        DialogKind::WizardTools(f) => wizard_tools_height(dlg, f),
         DialogKind::Add(f) => add_content_height(f.advanced),
         DialogKind::Settings(f) => {
             settings_logical_height(modern(), UiMode::parse(&f.value.ui_mode).is_simple())
@@ -89,6 +90,7 @@ unsafe fn place_controls(dlg: &DialogUi) {
                 );
             }
         }
+        DialogKind::WizardTools(f) => layout_wizard_tools(dlg, h, f),
         DialogKind::Add(f) if !modern() => {
             let labels = child_statics(dlg.hwnd, dlg.error);
             let line = scale(22, dlg.dpi);
@@ -2493,7 +2495,7 @@ pub(super) unsafe fn scroll_into_view(dlg: &DialogUi, focus: HWND) {
 /// their own.
 fn follows_reading_order(kind: &DialogKind, modern: bool) -> bool {
     match kind {
-        DialogKind::Wizard(_) => true,
+        DialogKind::Wizard(_) | DialogKind::WizardTools(_) => true,
         DialogKind::Add(_)
         | DialogKind::Media(_)
         | DialogKind::Progress(_)
@@ -2985,7 +2987,7 @@ pub(super) unsafe fn fit_media_picker(dlg: &DialogUi) {
 
 /// Puts a Modern dialog's command bar buttons at its right end, left to
 /// right as listed, each as wide as its label needs and at least `least` epx.
-unsafe fn command_bar(dlg: &DialogUi, h: i32, buttons: &[(i32, i32)]) {
+pub(super) unsafe fn command_bar(dlg: &DialogUi, h: i32, buttons: &[(i32, i32)]) {
     let s = |value: i32| scale(value, dlg.dpi);
     let mut client: RECT = zeroed();
     GetClientRect(dlg.hwnd, &mut client);
@@ -3109,9 +3111,13 @@ unsafe fn wrapped_height(label: HWND, font: HFONT, dpi: u32, width: i32) -> i32 
 pub(super) unsafe fn text_height(label: HWND) -> i32 {
     let mut area: RECT = zeroed();
     GetClientRect(label, &mut area);
+    text_height_at(label, GetDpiForWindow(label).max(96), area.right)
+}
+
+/// The height the text of `label` needs in its own font at `dpi` and `width`.
+pub(super) unsafe fn text_height_at(label: HWND, dpi: u32, width: i32) -> i32 {
     let font = SendMessageW(label, WM_GETFONT, 0, 0) as HFONT;
-    let dpi = GetDpiForWindow(label).max(96);
-    wrapped_height(label, font, dpi, area.right)
+    wrapped_height(label, font, dpi, width)
 }
 
 /// The space before a cell: 8 epx before a push button, 12 before the rest.
@@ -3351,7 +3357,7 @@ fn job_view_rhythm(modern: bool, dpi: u32) -> JobViewRhythm {
 /// The height of the job view's status text while it shows, in epx.
 pub(super) const JOB_DETAILS: i32 = 140;
 /// The height of its progress bar and of its segment bar, in epx.
-const JOB_BAR: i32 = 16;
+pub(super) const JOB_BAR: i32 = 16;
 const JOB_SEGMENTS: i32 = 12;
 
 /// Lays the job view out top down in a client `h` pixels tall, or with `place`

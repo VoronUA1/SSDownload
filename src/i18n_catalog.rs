@@ -210,6 +210,8 @@ static AR: &[(&str, &str)] = &[
     ("Connections:", "الاتصالات:"),
     ("Continue", "متابعة"),
     ("Continue / Download", "متابعة / تنزيل"),
+    ("Continue in the background", "المتابعة في الخلفية"),
+    ("Continue without them", "المتابعة بدونها"),
     ("Continues from the previous session", "سيتابع من الجلسة السابقة"),
     ("Cookie permission was not granted", "لم يُمنح إذن ملفات تعريف الارتباط"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "لا يمكن دمج ملفات تعريف الارتباط من مخازن متصفح مختلفة في طلب وسائط واحد"),
@@ -337,6 +339,7 @@ static AR: &[(&str, &str)] = &[
     ("File types (zip, pdf; empty = all):", "أنواع الملفات (zip, pdf؛ فارغ = الكل):"),
     ("File types to take over:", "أنواع الملفات المراد اعتراضها:"),
     ("Filter", "عامل التصفية"),
+    ("Finish", "إنهاء"),
     ("Finish live recordin&g and keep it", "إن&هاء التسجيل المباشر والاحتفاظ به"),
     ("Finish live recording and keep it", "إنهاء التسجيل المباشر والاحتفاظ به"),
     ("Finish the scan first", "أنهِ الفحص أولًا"),
@@ -359,6 +362,7 @@ static AR: &[(&str, &str)] = &[
     ("Hold downloads while Windows Battery saver is on", "إيقاف التنزيلات مؤقتًا أثناء تشغيل توفير البطارية في Windows"),
     ("Host:", "المضيف:"),
     ("Hours must be a number", "يجب أن تكون الساعات رقمًا"),
+    ("If you choose Later, it is installed when you exit SSDownload, which then stays closed.", "إذا اخترت «لاحقًا»، يُثبَّت عند خروجك من SSDownload، ثم يبقى مغلقًا."),
     ("Ignore", "تجاهل"),
     ("Import list", "استيراد القائمة"),
     ("Include subdomains", "تضمين النطاقات الفرعية"),
@@ -366,6 +370,7 @@ static AR: &[(&str, &str)] = &[
     ("Install missing", "تثبيت المفقود"),
     ("Install the extension in browsers...", "تثبيت الإضافة في المتصفحات..."),
     ("Installed", "مثبّت"),
+    ("Installing video and audio support", "جارٍ تثبيت دعم الفيديو والصوت"),
     ("Interface language:", "اللغة:"),
     ("Interface level:", "مستوى الواجهة:"),
     ("Invalid AddRequest JSON", "JSON الخاص بـ AddRequest غير صالح"),
@@ -652,6 +657,7 @@ static AR: &[(&str, &str)] = &[
     ("Request accepted", "تم قبول الطلب"),
     ("Required media components are not installed", "مكونات الوسائط المطلوبة غير مثبّتة"),
     ("Resource not found (404)", "لم يُعثر على المورد (404)"),
+    ("Restart now", "إعادة التشغيل الآن"),
     ("Restart the download", "إعادة تشغيل التنزيل"),
     ("Resume", "استئناف"),
     ("Resume all", "استئناف الكل"),
@@ -678,9 +684,11 @@ static AR: &[(&str, &str)] = &[
     ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - مدير الملفات والفيديو والصوت الأصلي لنظام Windows\n\nssdownload.exe                         فتح سطح المكتب\n  --background                          البدء في منطقة الإشعارات\n  --data-dir DIR                        مجلد بيانات مستخدم منفصل\n  --add URL                             الإضافة إلى قائمة الانتظار؛ كرّر الخيار أو اكتب العناوين متتالية لإضافة عدة تنزيلات\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              العودة عند انتهاء التنزيلات\n  --request-json FILE                    الإضافة من ملف AddRequest بصيغة JSON\n  --action-json FILE                     تشغيل ملف إجراء بصيغة JSON (مثل زحف موقع)\n  --inspect URL                          طباعة معلومات الفيديو والصوت بصيغة JSON\n  --status [--status-offset 0 --status-limit 100]   حالة مقسّمة إلى صفحات بصيغة JSON\n  --diagnose [--diagnose-hours 24]      ملخص سجل الأحداث بصيغة JSON (الموقع، الرمز، النتيجة)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         طباعة الإعدادات بصيغة JSON من دون كلمات المرور\n  --set-settings FILE                    تغيير الإعدادات المذكورة في ملف JSON والإبقاء على البقية\n  --install-tools [--update-tools]       تثبيت أدوات الوسائط المتحقَّق منها\n  --setup-tools                          تثبيت أدوات الوسائط المفقودة دون تشغيل التطبيق\n  --browser-setup                        فتح إعداد المتصفح\n  --remove-extension-policies            إزالة سياسة إضافة المتصفح القديمة\n  --register-host | --unregister-host    تسجيل Native Messaging\n  --enable-autostart | --disable-autostart   البدء عند تسجيل الدخول\n  --quit                                 إغلاق التطبيق قيد التشغيل\n  --debug                                وضع المطوّر (يتخطى المعالج والتثبيت التلقائي للأدوات)\n  --version | --help\n\nيُقرأ الملف (FILE) المعطى بالشكل - من الإدخال القياسي.\nرموز الخروج: 0 تم، 1 فشل، 2 رفضه التطبيق، 3 التطبيق لا يعمل،\n4 لم يكتمل تنزيل انتظره --wait.\n\nDRM غير مدعوم. تعتمد حدود الشبكة والجلسة على الموقع.\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "يضيف SSDownload الإضافة إلى Chrome وEdge بنفسه. عند فتح المتصفح في المرة القادمة، انقر على <b>تفعيل الإضافة</b> في إشعار <b>تمت إضافة إضافة جديدة</b>."),
     ("SSDownload browser extension", "إضافة SSDownload للمتصفح"),
+    ("SSDownload closes, installs the update and opens again.", "يُغلَق SSDownload ويثبّت التحديث ثم يُفتح مجددًا."),
     ("SSDownload could not be started in the background", "تعذّر تشغيل SSDownload في الخلفية"),
     ("SSDownload error", "خطأ في SSDownload"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "سجّل SSDownload الاتصال بـ Firefox. أضف الإضافة من Firefox Add-ons ‏(addons.mozilla.org)."),
+    ("SSDownload is installing an update and opens when it is done. Try again in a moment.", "يثبّت SSDownload تحديثًا وسيُفتح عند الانتهاء. حاول مرة أخرى بعد قليل."),
     ("SSDownload is running", "SSDownload قيد التشغيل"),
     ("SSDownload may be running as administrator; close it and start it without administrator rights.", "ربما يعمل SSDownload كمسؤول؛ أغلقه وشغّله من دون صلاحيات المسؤول."),
     ("SSDownload page markup", "ترميز صفحة SSDownload"),
@@ -758,7 +766,7 @@ static AR: &[(&str, &str)] = &[
     ("Start:", "البدء:"),
     ("Starting URL:", "عنوان URL للبدء:"),
     ("Starting now", "جارٍ البدء الآن"),
-    ("Starting the installation; the application will reopen", "جارٍ بدء التثبيت؛ سيُعاد فتح التطبيق"),
+    ("Starting the installation", "جارٍ بدء التثبيت"),
     ("State", "الحالة"),
     ("States", "الحالات"),
     ("Status of the media components for video/audio downloads:", "حالة مكوّنات الوسائط لتنزيلات الفيديو والصوت:"),
@@ -897,6 +905,7 @@ static AR: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "تحديد المرشحين فارغ أو يحتوي على عناصر مكرّرة."),
     ("The card window class could not be registered", "تعذّر تسجيل فئة نافذة البطاقة"),
     ("The change of folder was stopped; the files stayed in place", "أُوقف تغيير المجلد؛ وبقيت الملفات في مكانها"),
+    ("The check of the installer did not finish in time", "لم ينتهِ فحص ملف التثبيت في الوقت المحدد"),
     ("The child process stderr could not be captured", "تعذّر التقاط stderr للعملية الفرعية"),
     ("The child process stdout could not be captured", "تعذّر التقاط stdout للعملية الفرعية"),
     ("The chunk encoding is not valid", "ترميز الجزء غير صالح"),
@@ -932,6 +941,7 @@ static AR: &[(&str, &str)] = &[
     ("The diagnostics package could not be completed", "تعذّر إكمال حزمة التشخيص"),
     ("The dialog window class could not be registered", "تعذّر تسجيل فئة نافذة الحوار"),
     ("The digest did not match; downloading the file again", "لم يتطابق الملخّص؛ جارٍ تنزيل الملف من جديد"),
+    ("The download continues if you close this window.", "يستمر التنزيل إذا أغلقت هذه النافذة."),
     ("The download database was created by a newer SSDownload; install the current version.", "أُنشئت قاعدة بيانات التنزيلات بواسطة إصدار أحدث من SSDownload؛ ثبّت الإصدار الحالي."),
     ("The download directory could not be created", "تعذّر إنشاء مجلد التنزيل"),
     ("The download engine could not be started", "تعذّر تشغيل محرك التنزيل"),
@@ -1390,6 +1400,7 @@ static AR: &[(&str, &str)] = &[
     ("The update feed does not contain valid JSON", "لا تحتوي خلاصة التحديثات على JSON صالح"),
     ("The update feed signature could not be verified", "تعذّر التحقق من توقيع خلاصة التحديثات"),
     ("The update feed signature could not be verified; the update was rejected", "تعذّر التحقق من توقيع خلاصة التحديثات؛ تم رفض التحديث"),
+    ("The update is installed when SSDownload restarts.", "يُثبَّت التحديث عند إعادة تشغيل SSDownload."),
     ("The update transfer protocol limit could not be applied", "تعذّر تطبيق حد بروتوكول نقل التحديث"),
     ("The user access token could not be opened", "تعذّر فتح رمز وصول المستخدم"),
     ("The user name has changed; enter its password too.", "تغيّر اسم المستخدم؛ أدخل كلمة مروره أيضًا."),
@@ -1460,6 +1471,7 @@ static AR: &[(&str, &str)] = &[
     ("Tool verification stopped", "توقّف التحقق من الأداة"),
     ("Total speed", "السرعة الإجمالية"),
     ("Transfer rate:", "معدل النقل:"),
+    ("Try again", "حاول مرة أخرى"),
     ("Try again; refresh the source if the same error persists", "حاول مرة أخرى؛ وإذا استمر الخطأ نفسه فحدّث المصدر"),
     ("Type", "النوع"),
     ("URL", "URL"),
@@ -1489,7 +1501,9 @@ static AR: &[(&str, &str)] = &[
     ("Verifying the update", "جارٍ التحقق من التحديث"),
     ("Video", "الفيديو"),
     ("Video - quality, tracks, subtitles", "الفيديو - الجودة، والمسارات، والترجمات"),
+    ("Video and audio downloads use the media components; plain file downloads work without them.", "تستخدم تنزيلات الفيديو والصوت مكوّنات الوسائط؛ أما تنزيلات الملفات العادية فتعمل بدونها."),
     ("Video and audio inspection is disabled for your usage purpose.", "فحص الفيديو والصوت معطّل لغرض الاستخدام الخاص بك."),
+    ("Video and audio support could not be installed", "تعذّر تثبيت دعم الفيديو والصوت"),
     ("Video and audio support could not be installed or updated · Tools > Install or update media support", "تعذّر تثبيت دعم الفيديو والصوت أو تحديثه · الأدوات > تثبيت دعم الوسائط أو تحديثه"),
     ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "تعذّر تثبيت دعم الفيديو والصوت أو تحديثه. حاول مرة أخرى عبر الأدوات > تثبيت دعم الوسائط أو تحديثه."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "دعم الفيديو والصوت غير جاهز بعد؛ يقوم التطبيق بتنزيل المكونات المطلوبة بنفسه."),
@@ -1774,6 +1788,8 @@ static ES: &[(&str, &str)] = &[
     ("Connections:", "Conexiones:"),
     ("Continue", "Continuar"),
     ("Continue / Download", "Continuar / Descargar"),
+    ("Continue in the background", "Continuar en segundo plano"),
+    ("Continue without them", "Continuar sin ellos"),
     ("Continues from the previous session", "Continúa desde la sesión anterior"),
     ("Cookie permission was not granted", "No se concedió el permiso de cookies"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "No se pueden combinar cookies de distintos almacenes de cookies del navegador en una misma solicitud multimedia"),
@@ -1901,6 +1917,7 @@ static ES: &[(&str, &str)] = &[
     ("File types (zip, pdf; empty = all):", "Tipos de archivo (zip, pdf; vacío = todos):"),
     ("File types to take over:", "Tipos de archivo que capturar:"),
     ("Filter", "Filtro"),
+    ("Finish", "Finalizar"),
     ("Finish live recordin&g and keep it", "Terminar la grabación en directo y &conservarla"),
     ("Finish live recording and keep it", "Terminar la grabación en directo y conservarla"),
     ("Finish the scan first", "Terminar primero el análisis"),
@@ -1923,6 +1940,7 @@ static ES: &[(&str, &str)] = &[
     ("Hold downloads while Windows Battery saver is on", "Poner en espera las descargas con el Ahorro de batería de Windows activado"),
     ("Host:", "Host:"),
     ("Hours must be a number", "Las horas deben ser un número"),
+    ("If you choose Later, it is installed when you exit SSDownload, which then stays closed.", "Si elige «Más tarde», se instala al salir de SSDownload, que después permanece cerrado."),
     ("Ignore", "Omitir"),
     ("Import list", "Importar lista"),
     ("Include subdomains", "Incluir subdominios"),
@@ -1930,6 +1948,7 @@ static ES: &[(&str, &str)] = &[
     ("Install missing", "Instalar faltantes"),
     ("Install the extension in browsers...", "Instalar la extensión en los navegadores..."),
     ("Installed", "Instalado"),
+    ("Installing video and audio support", "Instalando la compatibilidad con vídeo y audio"),
     ("Interface language:", "Idioma:"),
     ("Interface level:", "Nivel de la interfaz:"),
     ("Invalid AddRequest JSON", "JSON de AddRequest no válido"),
@@ -2216,6 +2235,7 @@ static ES: &[(&str, &str)] = &[
     ("Request accepted", "Solicitud aceptada"),
     ("Required media components are not installed", "Los componentes multimedia necesarios no están instalados"),
     ("Resource not found (404)", "Recurso no encontrado (404)"),
+    ("Restart now", "Reiniciar ahora"),
     ("Restart the download", "Reiniciar la descarga"),
     ("Resume", "Reanudar"),
     ("Resume all", "Reanudar todo"),
@@ -2242,9 +2262,11 @@ static ES: &[(&str, &str)] = &[
     ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - administrador nativo de archivos, vídeo y audio para Windows\n\nssdownload.exe                         Abrir la aplicación de escritorio\n  --background                          Iniciar en el área de notificación\n  --data-dir CARPETA                    Carpeta de datos de usuario independiente\n  --add URL                             Añadir a la cola; repita la opción o escriba varias direcciones seguidas para añadir varias\n    --kind auto|file|video|audio\n    --output CARPETA --name ARCHIVO\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id ID_UNICO\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle IDIOMA --playlist --referer URL --start-at UNIX_O_RFC3339\n    --wait                              Volver cuando hayan terminado las descargas\n  --request-json ARCHIVO                 Añadir desde un archivo JSON de AddRequest\n  --action-json ARCHIVO                  Ejecutar un archivo JSON de acción (p. ej., un rastreo de sitio)\n  --inspect URL                          Mostrar la información de vídeo/audio en JSON\n  --status [--status-offset 0 --status-limit 100]   Estado paginado en JSON\n  --diagnose [--diagnose-hours 24]      Resumen del registro de eventos en JSON (sitio, código, resultado)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Mostrar la configuración en JSON, sin las contraseñas\n  --set-settings ARCHIVO                 Cambiar los ajustes que nombra un archivo JSON y conservar los demás\n  --install-tools [--update-tools]       Instalar las herramientas multimedia verificadas\n  --setup-tools                          Instalar las herramientas multimedia que falten sin iniciar la aplicación\n  --browser-setup                        Abrir la configuración del navegador\n  --remove-extension-policies            Quitar la política heredada de extensiones del navegador\n  --register-host | --unregister-host    Registro de Native Messaging\n  --enable-autostart | --disable-autostart   Iniciar al iniciar sesión\n  --quit                                 Cerrar la aplicación en ejecución\n  --debug                                Modo de desarrollador (omite el asistente y la instalación automática de herramientas)\n  --version | --help\n\nUn ARCHIVO indicado como - se lee de la entrada estándar.\nCódigos de salida: 0 hecho, 1 error, 2 rechazado por la aplicación, 3 la aplicación no se está ejecutando,\n4 una descarga que --wait esperaba no se completó.\n\nDRM no es compatible. Los límites de red y de sesión dependen del sitio.\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload añade la extensión a Chrome y Edge por su cuenta. La próxima vez que se abra el navegador, en el aviso <b>Nueva extensión añadida</b> hay que hacer clic en <b>Activar extensión</b>."),
     ("SSDownload browser extension", "Extensión del navegador SSDownload"),
+    ("SSDownload closes, installs the update and opens again.", "SSDownload se cierra, instala la actualización y vuelve a abrirse."),
     ("SSDownload could not be started in the background", "No se pudo iniciar SSDownload en segundo plano"),
     ("SSDownload error", "Error de SSDownload"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload ha registrado la conexión con Firefox. Añade el complemento desde Firefox Add-ons (addons.mozilla.org)."),
+    ("SSDownload is installing an update and opens when it is done. Try again in a moment.", "SSDownload está instalando una actualización y se abrirá al terminar. Vuelva a intentarlo en un momento."),
     ("SSDownload is running", "SSDownload está en ejecución"),
     ("SSDownload may be running as administrator; close it and start it without administrator rights.", "Es posible que SSDownload se esté ejecutando como administrador; ciérrelo e inícielo sin permisos de administrador."),
     ("SSDownload page markup", "Marcado de la página de SSDownload"),
@@ -2322,7 +2344,7 @@ static ES: &[(&str, &str)] = &[
     ("Start:", "Inicio:"),
     ("Starting URL:", "URL inicial:"),
     ("Starting now", "Iniciando ahora"),
-    ("Starting the installation; the application will reopen", "Iniciando la instalación; la aplicación se volverá a abrir"),
+    ("Starting the installation", "Iniciando la instalación"),
     ("State", "Estado"),
     ("States", "Estados"),
     ("Status of the media components for video/audio downloads:", "Estado de los componentes multimedia para las descargas de vídeo/audio:"),
@@ -2461,6 +2483,7 @@ static ES: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "La selección de candidatos está vacía o contiene duplicados."),
     ("The card window class could not be registered", "No se pudo registrar la clase de la ventana de tarjeta"),
     ("The change of folder was stopped; the files stayed in place", "Se detuvo el cambio de carpeta; los archivos siguen en su sitio"),
+    ("The check of the installer did not finish in time", "La comprobación del instalador no terminó a tiempo"),
     ("The child process stderr could not be captured", "No se pudo capturar el stderr del proceso secundario"),
     ("The child process stdout could not be captured", "No se pudo capturar el stdout del proceso secundario"),
     ("The chunk encoding is not valid", "La codificación del fragmento no es válida"),
@@ -2496,6 +2519,7 @@ static ES: &[(&str, &str)] = &[
     ("The diagnostics package could not be completed", "No se pudo completar el paquete de diagnóstico"),
     ("The dialog window class could not be registered", "No se pudo registrar la clase de la ventana de diálogo"),
     ("The digest did not match; downloading the file again", "El resumen no coincide; se vuelve a descargar el archivo"),
+    ("The download continues if you close this window.", "La descarga continúa si cierra esta ventana."),
     ("The download database was created by a newer SSDownload; install the current version.", "La base de datos de descargas la creó una versión más reciente de SSDownload; es necesario instalar la versión actual."),
     ("The download directory could not be created", "No se pudo crear la carpeta de descargas"),
     ("The download engine could not be started", "No se pudo iniciar el motor de descargas"),
@@ -2954,6 +2978,7 @@ static ES: &[(&str, &str)] = &[
     ("The update feed does not contain valid JSON", "El canal de actualizaciones no contiene JSON válido"),
     ("The update feed signature could not be verified", "No se ha podido verificar la firma del canal de actualizaciones"),
     ("The update feed signature could not be verified; the update was rejected", "No se ha podido verificar la firma del canal de actualizaciones; la actualización se ha rechazado"),
+    ("The update is installed when SSDownload restarts.", "La actualización se instala al reiniciar SSDownload."),
     ("The update transfer protocol limit could not be applied", "No se ha podido aplicar el límite del protocolo de transferencia de la actualización"),
     ("The user access token could not be opened", "No se ha podido abrir el token de acceso del usuario"),
     ("The user name has changed; enter its password too.", "El nombre de usuario ha cambiado; introduzca también su contraseña."),
@@ -3024,6 +3049,7 @@ static ES: &[(&str, &str)] = &[
     ("Tool verification stopped", "La verificación de la herramienta se ha detenido"),
     ("Total speed", "Velocidad total"),
     ("Transfer rate:", "Velocidad:"),
+    ("Try again", "Volver a intentar"),
     ("Try again; refresh the source if the same error persists", "Se puede volver a intentar; si el mismo error persiste, actualizar el origen."),
     ("Type", "Tipo"),
     ("URL", "URL"),
@@ -3053,7 +3079,9 @@ static ES: &[(&str, &str)] = &[
     ("Verifying the update", "Verificando la actualización"),
     ("Video", "Vídeo"),
     ("Video - quality, tracks, subtitles", "Vídeo - calidad, pistas, subtítulos"),
+    ("Video and audio downloads use the media components; plain file downloads work without them.", "Las descargas de vídeo y audio usan los componentes multimedia; las descargas de archivos normales funcionan sin ellos."),
     ("Video and audio inspection is disabled for your usage purpose.", "El análisis de vídeo y audio está desactivado para el modo de uso actual."),
+    ("Video and audio support could not be installed", "No se ha podido instalar la compatibilidad con vídeo y audio"),
     ("Video and audio support could not be installed or updated · Tools > Install or update media support", "No se ha podido instalar o actualizar la compatibilidad con vídeo y audio · Herramientas > Instalar o actualizar compatibilidad multimedia"),
     ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "No se ha podido instalar o actualizar la compatibilidad con vídeo y audio. Volver a intentarlo desde Herramientas > Instalar o actualizar compatibilidad multimedia."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "La compatibilidad con vídeo y audio todavía no está lista; la aplicación descarga por sí misma los componentes necesarios."),
@@ -3338,6 +3366,8 @@ static PT: &[(&str, &str)] = &[
     ("Connections:", "Conexões:"),
     ("Continue", "Continuar"),
     ("Continue / Download", "Continuar / Baixar"),
+    ("Continue in the background", "Continuar em segundo plano"),
+    ("Continue without them", "Continuar sem eles"),
     ("Continues from the previous session", "Continua da sessão anterior"),
     ("Cookie permission was not granted", "A permissão de cookies não foi concedida"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Cookies de armazenamentos de cookies diferentes do navegador não podem ser combinados em uma mesma solicitação de mídia"),
@@ -3465,6 +3495,7 @@ static PT: &[(&str, &str)] = &[
     ("File types (zip, pdf; empty = all):", "Tipos de arquivo (zip, pdf; vazio = todos):"),
     ("File types to take over:", "Tipos de arquivo a assumir:"),
     ("Filter", "Filtro"),
+    ("Finish", "Concluir"),
     ("Finish live recordin&g and keep it", "&Concluir a gravação ao vivo e mantê-la"),
     ("Finish live recording and keep it", "Concluir a gravação ao vivo e mantê-la"),
     ("Finish the scan first", "Conclua primeiro a varredura"),
@@ -3487,6 +3518,7 @@ static PT: &[(&str, &str)] = &[
     ("Hold downloads while Windows Battery saver is on", "Suspender downloads com a Economia de bateria do Windows ativada"),
     ("Host:", "Host:"),
     ("Hours must be a number", "As horas devem ser um número"),
+    ("If you choose Later, it is installed when you exit SSDownload, which then stays closed.", "Se você escolher Mais tarde, ela será instalada ao sair do SSDownload, que permanecerá fechado."),
     ("Ignore", "Ignorar"),
     ("Import list", "Importar lista"),
     ("Include subdomains", "Incluir subdomínios"),
@@ -3494,6 +3526,7 @@ static PT: &[(&str, &str)] = &[
     ("Install missing", "Instalar ausentes"),
     ("Install the extension in browsers...", "Instalar a extensão nos navegadores..."),
     ("Installed", "Instalado"),
+    ("Installing video and audio support", "Instalando o suporte a vídeo e áudio"),
     ("Interface language:", "Idioma:"),
     ("Interface level:", "Nível da interface:"),
     ("Invalid AddRequest JSON", "JSON de AddRequest inválido"),
@@ -3780,6 +3813,7 @@ static PT: &[(&str, &str)] = &[
     ("Request accepted", "Solicitação aceita"),
     ("Required media components are not installed", "Os componentes de mídia necessários não estão instalados"),
     ("Resource not found (404)", "Recurso não encontrado (404)"),
+    ("Restart now", "Reiniciar agora"),
     ("Restart the download", "Reiniciar o download"),
     ("Resume", "Retomar"),
     ("Resume all", "Retomar tudo"),
@@ -3806,9 +3840,11 @@ static PT: &[(&str, &str)] = &[
     ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - gerenciador nativo de arquivos/vídeos/áudios para Windows\n\nssdownload.exe                         Abrir o aplicativo de desktop\n  --background                          Iniciar na bandeja do sistema\n  --data-dir DIR                        Pasta de dados do usuário separada\n  --add URL                             Adicionar à fila; repita a opção ou liste vários endereços para adicionar vários\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Retornar quando os downloads terminarem\n  --request-json FILE                    Adicionar a partir de um arquivo JSON de AddRequest\n  --action-json FILE                     Executar um arquivo JSON de ação (ex.: um rastreamento de site)\n  --inspect URL                          Mostrar informações de vídeo/áudio em JSON\n  --status [--status-offset 0 --status-limit 100]   JSON de status paginado\n  --diagnose [--diagnose-hours 24]      Resumo do log de eventos em JSON (site, código, resultado)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Mostrar as configurações em JSON, sem as senhas\n  --set-settings FILE                    Alterar as configurações citadas em um arquivo JSON e manter as demais\n  --install-tools [--update-tools]       Instalar as ferramentas de mídia verificadas\n  --setup-tools                          Instalar as ferramentas de mídia ausentes sem iniciar o aplicativo\n  --browser-setup                        Abrir a configuração do navegador\n  --remove-extension-policies            Remover a política de extensão legada do navegador\n  --register-host | --unregister-host    Registro do Native Messaging\n  --enable-autostart | --disable-autostart   Iniciar ao fazer login\n  --quit                                 Fechar o aplicativo em execução\n  --debug                                Modo de desenvolvedor (pula o assistente e a instalação automática de ferramentas)\n  --version | --help\n\nUm FILE informado como - é lido da entrada padrão.\nCódigos de saída: 0 concluído, 1 falha, 2 recusado pelo aplicativo, 3 o aplicativo não está em execução,\n4 um download aguardado por --wait não foi concluído.\n\nDRM não é suportado. Os limites de rede e de sessão dependem do site.\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "O SSDownload adiciona a extensão ao Chrome e ao Edge por conta própria. Na próxima vez que você abrir o navegador, clique em <b>Ativar extensão</b> no aviso <b>Nova extensão adicionada</b>."),
     ("SSDownload browser extension", "Extensão do navegador SSDownload"),
+    ("SSDownload closes, installs the update and opens again.", "O SSDownload fecha, instala a atualização e abre novamente."),
     ("SSDownload could not be started in the background", "Não foi possível iniciar o SSDownload em segundo plano"),
     ("SSDownload error", "Erro do SSDownload"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "O SSDownload registrou a conexão com o Firefox. Adicione a extensão pelo Firefox Add-ons (addons.mozilla.org)."),
+    ("SSDownload is installing an update and opens when it is done. Try again in a moment.", "O SSDownload está instalando uma atualização e abrirá ao terminar. Tente novamente em instantes."),
     ("SSDownload is running", "O SSDownload está em execução"),
     ("SSDownload may be running as administrator; close it and start it without administrator rights.", "O SSDownload pode estar em execução como administrador; feche-o e inicie-o sem direitos de administrador."),
     ("SSDownload page markup", "Marcação da página do SSDownload"),
@@ -3886,7 +3922,7 @@ static PT: &[(&str, &str)] = &[
     ("Start:", "Início:"),
     ("Starting URL:", "URL inicial:"),
     ("Starting now", "Iniciando agora"),
-    ("Starting the installation; the application will reopen", "Iniciando a instalação; o aplicativo será reaberto"),
+    ("Starting the installation", "Iniciando a instalação"),
     ("State", "Estado"),
     ("States", "Estados"),
     ("Status of the media components for video/audio downloads:", "Status dos componentes de mídia para downloads de vídeo/áudio:"),
@@ -4025,6 +4061,7 @@ static PT: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "A seleção de candidatos está vazia ou contém duplicatas."),
     ("The card window class could not be registered", "Não foi possível registrar a classe da janela de cartão"),
     ("The change of folder was stopped; the files stayed in place", "A mudança de pasta foi interrompida; os arquivos continuam no lugar"),
+    ("The check of the installer did not finish in time", "A verificação do instalador não terminou a tempo"),
     ("The child process stderr could not be captured", "Não foi possível capturar o stderr do processo filho"),
     ("The child process stdout could not be captured", "Não foi possível capturar o stdout do processo filho"),
     ("The chunk encoding is not valid", "A codificação do bloco não é válida"),
@@ -4060,6 +4097,7 @@ static PT: &[(&str, &str)] = &[
     ("The diagnostics package could not be completed", "Não foi possível concluir o pacote de diagnóstico"),
     ("The dialog window class could not be registered", "Não foi possível registrar a classe da janela de diálogo"),
     ("The digest did not match; downloading the file again", "O resumo não corresponde; o arquivo está sendo baixado novamente"),
+    ("The download continues if you close this window.", "O download continua se você fechar esta janela."),
     ("The download database was created by a newer SSDownload; install the current version.", "O banco de dados de downloads foi criado por um SSDownload mais recente; instale a versão atual."),
     ("The download directory could not be created", "Não foi possível criar a pasta de download"),
     ("The download engine could not be started", "Não foi possível iniciar o mecanismo de download"),
@@ -4518,6 +4556,7 @@ static PT: &[(&str, &str)] = &[
     ("The update feed does not contain valid JSON", "O feed de atualizações não contém JSON válido"),
     ("The update feed signature could not be verified", "Não foi possível verificar a assinatura do feed de atualizações"),
     ("The update feed signature could not be verified; the update was rejected", "Não foi possível verificar a assinatura do feed de atualizações; a atualização foi rejeitada"),
+    ("The update is installed when SSDownload restarts.", "A atualização é instalada quando o SSDownload reinicia."),
     ("The update transfer protocol limit could not be applied", "Não foi possível aplicar o limite de protocolo de transferência da atualização"),
     ("The user access token could not be opened", "Não foi possível abrir o token de acesso do usuário"),
     ("The user name has changed; enter its password too.", "O nome de usuário mudou; informe também a senha dele."),
@@ -4588,6 +4627,7 @@ static PT: &[(&str, &str)] = &[
     ("Tool verification stopped", "A verificação da ferramenta foi interrompida"),
     ("Total speed", "Velocidade total"),
     ("Transfer rate:", "Taxa de transferência:"),
+    ("Try again", "Tentar novamente"),
     ("Try again; refresh the source if the same error persists", "Tente novamente; atualize a fonte se o mesmo erro persistir"),
     ("Type", "Tipo"),
     ("URL", "URL"),
@@ -4617,7 +4657,9 @@ static PT: &[(&str, &str)] = &[
     ("Verifying the update", "Verificando a atualização"),
     ("Video", "Vídeo"),
     ("Video - quality, tracks, subtitles", "Vídeo - qualidade, faixas, legendas"),
+    ("Video and audio downloads use the media components; plain file downloads work without them.", "Os downloads de vídeo e áudio usam os componentes de mídia; os downloads de arquivos comuns funcionam sem eles."),
     ("Video and audio inspection is disabled for your usage purpose.", "A análise de vídeo e áudio está desativada para a sua finalidade de uso."),
+    ("Video and audio support could not be installed", "Não foi possível instalar o suporte a vídeo e áudio"),
     ("Video and audio support could not be installed or updated · Tools > Install or update media support", "Não foi possível instalar ou atualizar o suporte a vídeo e áudio · Ferramentas > Instalar ou atualizar suporte a mídia"),
     ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "Não foi possível instalar ou atualizar o suporte a vídeo e áudio. Tente novamente por Ferramentas > Instalar ou atualizar suporte a mídia."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "O suporte a vídeo e áudio ainda não está pronto; o aplicativo baixa os componentes necessários por conta própria."),
@@ -4902,6 +4944,8 @@ static FR: &[(&str, &str)] = &[
     ("Connections:", "Connexions :"),
     ("Continue", "Continuer"),
     ("Continue / Download", "Continuer / Télécharger"),
+    ("Continue in the background", "Continuer en arrière-plan"),
+    ("Continue without them", "Continuer sans eux"),
     ("Continues from the previous session", "Reprend depuis la session précédente"),
     ("Cookie permission was not granted", "L'autorisation des cookies n'a pas été accordée"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Des cookies provenant de magasins de cookies de navigateurs différents ne peuvent pas être combinés dans une même requête média"),
@@ -5029,6 +5073,7 @@ static FR: &[(&str, &str)] = &[
     ("File types (zip, pdf; empty = all):", "Types de fichier (zip, pdf ; vide = tous) :"),
     ("File types to take over:", "Types de fichiers à intercepter :"),
     ("Filter", "Filtre"),
+    ("Finish", "Terminer"),
     ("Finish live recordin&g and keep it", "Terminer l'enre&gistrement en direct et le conserver"),
     ("Finish live recording and keep it", "Terminer l'enregistrement en direct et le conserver"),
     ("Finish the scan first", "Terminez d'abord l'analyse"),
@@ -5051,6 +5096,7 @@ static FR: &[(&str, &str)] = &[
     ("Hold downloads while Windows Battery saver is on", "Suspendre les téléchargements si l'Économiseur de batterie est actif"),
     ("Host:", "Hôte :"),
     ("Hours must be a number", "Les heures doivent être un nombre"),
+    ("If you choose Later, it is installed when you exit SSDownload, which then stays closed.", "Si vous choisissez « Plus tard », elle s'installe lorsque vous quittez SSDownload, qui reste ensuite fermé."),
     ("Ignore", "Ignorer"),
     ("Import list", "Importer la liste"),
     ("Include subdomains", "Inclure les sous-domaines"),
@@ -5058,6 +5104,7 @@ static FR: &[(&str, &str)] = &[
     ("Install missing", "Installer manquants"),
     ("Install the extension in browsers...", "Installer l'extension dans les navigateurs..."),
     ("Installed", "Installé"),
+    ("Installing video and audio support", "Installation de la prise en charge vidéo et audio"),
     ("Interface language:", "Langue :"),
     ("Interface level:", "Niveau de l'interface :"),
     ("Invalid AddRequest JSON", "JSON AddRequest invalide"),
@@ -5344,6 +5391,7 @@ static FR: &[(&str, &str)] = &[
     ("Request accepted", "Requête acceptée"),
     ("Required media components are not installed", "Les composants média requis ne sont pas installés"),
     ("Resource not found (404)", "Ressource introuvable (404)"),
+    ("Restart now", "Redémarrer maintenant"),
     ("Restart the download", "Redémarrer le téléchargement"),
     ("Resume", "Reprendre"),
     ("Resume all", "Tout reprendre"),
@@ -5370,9 +5418,11 @@ static FR: &[(&str, &str)] = &[
     ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - gestionnaire natif de fichiers, vidéos et audio pour Windows\n\nssdownload.exe                         Ouvrir l'application de bureau\n  --background                          Démarrer dans la zone de notification\n  --data-dir DOSSIER                    Dossier de données utilisateur séparé\n  --add URL                             Ajouter à la file d'attente ; répétez l'option ou listez les adresses pour en ajouter plusieurs\n    --kind auto|file|video|audio\n    --output DOSSIER --name FICHIER\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id ID_UNIQUE\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OU_RFC3339\n    --wait                              Rendre la main quand les téléchargements sont terminés\n  --request-json FICHIER                 Ajouter depuis un fichier JSON AddRequest\n  --action-json FICHIER                  Exécuter un fichier JSON d'action (par ex. une exploration de site)\n  --inspect URL                          Afficher les informations vidéo/audio en JSON\n  --status [--status-offset 0 --status-limit 100]   JSON de statut paginé\n  --diagnose [--diagnose-hours 24]      Résumé du journal des événements en JSON (site, code, résultat)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Afficher les paramètres en JSON, sans les mots de passe\n  --set-settings FICHIER                 Modifier les paramètres nommés dans un fichier JSON et garder les autres\n  --install-tools [--update-tools]       Installer les outils média vérifiés\n  --setup-tools                          Installer les outils média manquants sans démarrer l'application\n  --browser-setup                        Ouvrir la configuration du navigateur\n  --remove-extension-policies            Supprimer l'ancienne stratégie d'extension du navigateur\n  --register-host | --unregister-host    Enregistrement Native Messaging\n  --enable-autostart | --disable-autostart   Démarrer à l'ouverture de session\n  --quit                                 Fermer l'application en cours d'exécution\n  --debug                                Mode développeur (ignore l'assistant et l'installation automatique des outils)\n  --version | --help\n\nUn FICHIER indiqué par - est lu depuis l'entrée standard.\nCodes de sortie : 0 terminé, 1 échec, 2 refusé par l'application, 3 l'application n'est pas lancée,\n4 un téléchargement attendu par --wait n'a pas abouti.\n\nDRM non pris en charge. Les limites réseau et de session dépendent du site.\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload ajoute lui-même l'extension à Chrome et Edge. À la prochaine ouverture du navigateur, cliquez sur <b>Activer l'extension</b> dans l'avis <b>Nouvelle extension ajoutée</b>."),
     ("SSDownload browser extension", "Extension de navigateur SSDownload"),
+    ("SSDownload closes, installs the update and opens again.", "SSDownload se ferme, installe la mise à jour et s'ouvre à nouveau."),
     ("SSDownload could not be started in the background", "SSDownload n'a pas pu être démarré en arrière-plan"),
     ("SSDownload error", "Erreur SSDownload"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload a enregistré la connexion avec Firefox. Ajoutez l’extension depuis Firefox Add-ons (addons.mozilla.org)."),
+    ("SSDownload is installing an update and opens when it is done. Try again in a moment.", "SSDownload installe une mise à jour et s'ouvrira ensuite. Réessayez dans un instant."),
     ("SSDownload is running", "SSDownload est en cours d'exécution"),
     ("SSDownload may be running as administrator; close it and start it without administrator rights.", "SSDownload s'exécute peut-être en tant qu'administrateur ; fermez-le et relancez-le sans droits d'administrateur."),
     ("SSDownload page markup", "Balisage de la page SSDownload"),
@@ -5450,7 +5500,7 @@ static FR: &[(&str, &str)] = &[
     ("Start:", "Début :"),
     ("Starting URL:", "URL de départ :"),
     ("Starting now", "Démarrage en cours"),
-    ("Starting the installation; the application will reopen", "Lancement de l'installation ; l'application sera rouverte"),
+    ("Starting the installation", "Lancement de l'installation"),
     ("State", "État"),
     ("States", "États"),
     ("Status of the media components for video/audio downloads:", "État des composants média pour les téléchargements vidéo/audio :"),
@@ -5589,6 +5639,7 @@ static FR: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "La sélection de candidats est vide ou contient des doublons."),
     ("The card window class could not be registered", "La classe de la fenêtre de carte n'a pas pu être enregistrée"),
     ("The change of folder was stopped; the files stayed in place", "Le changement de dossier a été arrêté ; les fichiers sont restés en place"),
+    ("The check of the installer did not finish in time", "La vérification du programme d'installation ne s'est pas terminée à temps"),
     ("The child process stderr could not be captured", "Impossible de capturer stderr du processus enfant"),
     ("The child process stdout could not be captured", "Impossible de capturer stdout du processus enfant"),
     ("The chunk encoding is not valid", "Le codage des blocs n'est pas valide"),
@@ -5624,6 +5675,7 @@ static FR: &[(&str, &str)] = &[
     ("The diagnostics package could not be completed", "L'archive de diagnostic n'a pas pu être finalisée"),
     ("The dialog window class could not be registered", "La classe de la fenêtre de dialogue n'a pas pu être enregistrée"),
     ("The digest did not match; downloading the file again", "Le condensat ne correspond pas ; le fichier est téléchargé de nouveau"),
+    ("The download continues if you close this window.", "Le téléchargement continue si vous fermez cette fenêtre."),
     ("The download database was created by a newer SSDownload; install the current version.", "La base de données des téléchargements a été créée par une version plus récente de SSDownload ; installez la version actuelle."),
     ("The download directory could not be created", "Le dossier de téléchargement n'a pas pu être créé"),
     ("The download engine could not be started", "Le moteur de téléchargement n'a pas pu démarrer"),
@@ -6082,6 +6134,7 @@ static FR: &[(&str, &str)] = &[
     ("The update feed does not contain valid JSON", "Le flux de mises à jour ne contient pas de JSON valide"),
     ("The update feed signature could not be verified", "La signature du flux de mises à jour n'a pas pu être vérifiée"),
     ("The update feed signature could not be verified; the update was rejected", "La signature du flux de mises à jour n'a pas pu être vérifiée ; la mise à jour a été rejetée"),
+    ("The update is installed when SSDownload restarts.", "La mise à jour s'installe au redémarrage de SSDownload."),
     ("The update transfer protocol limit could not be applied", "La limite du protocole de transfert de la mise à jour n'a pas pu être appliquée"),
     ("The user access token could not be opened", "Le jeton d'accès de l'utilisateur n'a pas pu être ouvert"),
     ("The user name has changed; enter its password too.", "Le nom d'utilisateur a changé ; saisissez aussi son mot de passe."),
@@ -6152,6 +6205,7 @@ static FR: &[(&str, &str)] = &[
     ("Tool verification stopped", "Vérification de l'outil arrêtée"),
     ("Total speed", "Vitesse totale"),
     ("Transfer rate:", "Débit :"),
+    ("Try again", "Réessayer"),
     ("Try again; refresh the source if the same error persists", "Réessayez ; actualisez la source si la même erreur persiste"),
     ("Type", "Type"),
     ("URL", "URL"),
@@ -6181,7 +6235,9 @@ static FR: &[(&str, &str)] = &[
     ("Verifying the update", "Vérification de la mise à jour"),
     ("Video", "Vidéo"),
     ("Video - quality, tracks, subtitles", "Vidéo - qualité, pistes, sous-titres"),
+    ("Video and audio downloads use the media components; plain file downloads work without them.", "Les téléchargements vidéo et audio utilisent les composants média ; les téléchargements de fichiers classiques fonctionnent sans eux."),
     ("Video and audio inspection is disabled for your usage purpose.", "L'analyse vidéo et audio est désactivée pour votre mode d'utilisation."),
+    ("Video and audio support could not be installed", "La prise en charge vidéo et audio n'a pas pu être installée"),
     ("Video and audio support could not be installed or updated · Tools > Install or update media support", "La prise en charge vidéo et audio n'a pas pu être installée ou mise à jour · Outils > Installer ou mettre à jour la prise en charge des médias"),
     ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "La prise en charge vidéo et audio n'a pas pu être installée ou mise à jour. Réessayez via Outils > Installer ou mettre à jour la prise en charge des médias."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "La prise en charge vidéo et audio n'est pas encore prête ; l'application télécharge elle-même les composants nécessaires."),
@@ -6466,6 +6522,8 @@ static DE: &[(&str, &str)] = &[
     ("Connections:", "Verbindungen:"),
     ("Continue", "Fortfahren"),
     ("Continue / Download", "Fortfahren / Herunterladen"),
+    ("Continue in the background", "Im Hintergrund fortsetzen"),
+    ("Continue without them", "Ohne sie fortfahren"),
     ("Continues from the previous session", "Wird aus der vorherigen Sitzung fortgesetzt"),
     ("Cookie permission was not granted", "Die Cookie-Berechtigung wurde nicht erteilt"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Cookies aus verschiedenen Browser-Cookie-Speichern können nicht in einer Medienanfrage kombiniert werden"),
@@ -6593,6 +6651,7 @@ static DE: &[(&str, &str)] = &[
     ("File types (zip, pdf; empty = all):", "Dateitypen (zip, pdf; leer = alle):"),
     ("File types to take over:", "Zu übernehmende Dateitypen:"),
     ("Filter", "Filter"),
+    ("Finish", "Fertig"),
     ("Finish live recordin&g and keep it", "Live-Aufnahme beenden und be&halten"),
     ("Finish live recording and keep it", "Live-Aufnahme beenden und behalten"),
     ("Finish the scan first", "Schließen Sie zuerst den Scan ab"),
@@ -6615,6 +6674,7 @@ static DE: &[(&str, &str)] = &[
     ("Hold downloads while Windows Battery saver is on", "Downloads zurückhalten, wenn der Windows-Energiesparmodus aktiv ist"),
     ("Host:", "Host:"),
     ("Hours must be a number", "Stunden müssen eine Zahl sein"),
+    ("If you choose Later, it is installed when you exit SSDownload, which then stays closed.", "Mit „Später“ wird es installiert, wenn Sie SSDownload beenden; SSDownload bleibt dann geschlossen."),
     ("Ignore", "Ignorieren"),
     ("Import list", "Liste importieren"),
     ("Include subdomains", "Subdomains einschließen"),
@@ -6622,6 +6682,7 @@ static DE: &[(&str, &str)] = &[
     ("Install missing", "Fehlende installieren"),
     ("Install the extension in browsers...", "Erweiterung in Browsern installieren..."),
     ("Installed", "Installiert"),
+    ("Installing video and audio support", "Video- und Audiounterstützung wird installiert"),
     ("Interface language:", "Sprache:"),
     ("Interface level:", "Umfang der Oberfläche:"),
     ("Invalid AddRequest JSON", "Ungültiges AddRequest-JSON"),
@@ -6908,6 +6969,7 @@ static DE: &[(&str, &str)] = &[
     ("Request accepted", "Anfrage angenommen"),
     ("Required media components are not installed", "Die erforderlichen Medienkomponenten sind nicht installiert"),
     ("Resource not found (404)", "Ressource nicht gefunden (404)"),
+    ("Restart now", "Jetzt neu starten"),
     ("Restart the download", "Download neu starten"),
     ("Resume", "Fortsetzen"),
     ("Resume all", "Alle fortsetzen"),
@@ -6934,9 +6996,11 @@ static DE: &[(&str, &str)] = &[
     ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - nativer Windows-Datei-, Video- und Audio-Manager\n\nssdownload.exe                         Desktop öffnen\n  --background                          Im Infobereich starten\n  --data-dir ORDNER                     Separater Benutzerdatenordner\n  --add URL                             Zur Warteschlange hinzufügen; für mehrere die Option wiederholen oder die Adressen auflisten\n    --kind auto|file|video|audio\n    --output ORDNER --name DATEI\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id EINDEUTIGE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle SPRACHE --playlist --referer URL --start-at UNIX_ODER_RFC3339\n    --wait                              Zurückkehren, wenn die Downloads beendet sind\n  --request-json DATEI                   Aus einer AddRequest-JSON-Datei hinzufügen\n  --action-json DATEI                    Eine Aktions-JSON-Datei ausführen (z. B. einen Website-Crawl)\n  --inspect URL                          Video- und Audioinformationen als JSON ausgeben\n  --status [--status-offset 0 --status-limit 100]   Seitenweises Status-JSON\n  --diagnose [--diagnose-hours 24]      Zusammenfassung des Ereignisprotokolls als JSON (Website, Code, Ergebnis)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Die Einstellungen als JSON ausgeben, ohne die Passwörter\n  --set-settings DATEI                   Die in einer JSON-Datei genannten Einstellungen ändern und die übrigen behalten\n  --install-tools [--update-tools]       Die geprüften Medienwerkzeuge installieren\n  --setup-tools                          Fehlende Medienwerkzeuge installieren, ohne die App zu starten\n  --browser-setup                        Browser-Einrichtung öffnen\n  --remove-extension-policies            Die alte Browser-Erweiterungsrichtlinie entfernen\n  --register-host | --unregister-host    Native-Messaging-Registrierung\n  --enable-autostart | --disable-autostart   Start bei der Anmeldung\n  --quit                                 Die laufende App beenden\n  --debug                                Entwicklermodus (überspringt den Assistenten und die automatische Werkzeuginstallation)\n  --version | --help\n\nEine als - angegebene DATEI wird von der Standardeingabe gelesen.\nExitcodes: 0 erledigt, 1 fehlgeschlagen, 2 von der App abgelehnt, 3 die App läuft nicht,\n4 ein Download, auf den --wait gewartet hat, wurde nicht abgeschlossen.\n\nDRM wird nicht unterstützt. Netzwerk- und Sitzungsgrenzen hängen von der Website ab.\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload fügt die Erweiterung selbst zu Chrome und Edge hinzu. Klicken Sie beim nächsten Öffnen des Browsers im Hinweis <b>Neue Erweiterung hinzugefügt</b> auf <b>Erweiterung aktivieren</b>."),
     ("SSDownload browser extension", "SSDownload-Browsererweiterung"),
+    ("SSDownload closes, installs the update and opens again.", "SSDownload wird geschlossen, installiert das Update und öffnet sich wieder."),
     ("SSDownload could not be started in the background", "SSDownload konnte nicht im Hintergrund gestartet werden"),
     ("SSDownload error", "SSDownload-Fehler"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload hat die Verbindung zu Firefox registriert. Fügen Sie das Add-on über Firefox Add-ons (addons.mozilla.org) hinzu."),
+    ("SSDownload is installing an update and opens when it is done. Try again in a moment.", "SSDownload installiert ein Update und öffnet sich danach. Versuchen Sie es gleich noch einmal."),
     ("SSDownload is running", "SSDownload läuft"),
     ("SSDownload may be running as administrator; close it and start it without administrator rights.", "SSDownload läuft möglicherweise als Administrator; schließen Sie es und starten Sie es ohne Administratorrechte."),
     ("SSDownload page markup", "Seiten-Markup von SSDownload"),
@@ -7014,7 +7078,7 @@ static DE: &[(&str, &str)] = &[
     ("Start:", "Start:"),
     ("Starting URL:", "Start-URL:"),
     ("Starting now", "Wird jetzt gestartet"),
-    ("Starting the installation; the application will reopen", "Installation wird gestartet; die Anwendung wird wieder geöffnet"),
+    ("Starting the installation", "Installation wird gestartet"),
     ("State", "Status"),
     ("States", "Zustände"),
     ("Status of the media components for video/audio downloads:", "Status der Medienkomponenten für Video- und Audio-Downloads:"),
@@ -7153,6 +7217,7 @@ static DE: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "Die Kandidatenauswahl ist leer oder enthält Duplikate."),
     ("The card window class could not be registered", "Die Fensterklasse für Karten konnte nicht registriert werden"),
     ("The change of folder was stopped; the files stayed in place", "Der Ordnerwechsel wurde gestoppt; die Dateien blieben an ihrem Ort"),
+    ("The check of the installer did not finish in time", "Die Prüfung der Setup-Datei wurde nicht rechtzeitig fertig"),
     ("The child process stderr could not be captured", "Die stderr-Ausgabe des Unterprozesses konnte nicht erfasst werden"),
     ("The child process stdout could not be captured", "Die stdout-Ausgabe des Unterprozesses konnte nicht erfasst werden"),
     ("The chunk encoding is not valid", "Die Kodierung des Datenblocks ist ungültig"),
@@ -7188,6 +7253,7 @@ static DE: &[(&str, &str)] = &[
     ("The diagnostics package could not be completed", "Das Diagnosepaket konnte nicht abgeschlossen werden"),
     ("The dialog window class could not be registered", "Die Fensterklasse für Dialoge konnte nicht registriert werden"),
     ("The digest did not match; downloading the file again", "Die Prüfsumme stimmt nicht überein; die Datei wird erneut heruntergeladen"),
+    ("The download continues if you close this window.", "Der Download läuft weiter, wenn Sie dieses Fenster schließen."),
     ("The download database was created by a newer SSDownload; install the current version.", "Die Download-Datenbank wurde von einer neueren SSDownload-Version erstellt; installieren Sie die aktuelle Version."),
     ("The download directory could not be created", "Der Download-Ordner konnte nicht erstellt werden"),
     ("The download engine could not be started", "Die Download-Engine konnte nicht gestartet werden"),
@@ -7646,6 +7712,7 @@ static DE: &[(&str, &str)] = &[
     ("The update feed does not contain valid JSON", "Der Update-Feed enthält kein gültiges JSON"),
     ("The update feed signature could not be verified", "Die Signatur des Update-Feeds konnte nicht geprüft werden"),
     ("The update feed signature could not be verified; the update was rejected", "Die Signatur des Update-Feeds konnte nicht geprüft werden; das Update wurde abgelehnt"),
+    ("The update is installed when SSDownload restarts.", "Das Update wird installiert, wenn SSDownload neu startet."),
     ("The update transfer protocol limit could not be applied", "Das Übertragungsprotokoll-Limit für das Update konnte nicht angewendet werden"),
     ("The user access token could not be opened", "Das Zugriffstoken des Benutzers konnte nicht geöffnet werden"),
     ("The user name has changed; enter its password too.", "Der Benutzername wurde geändert; geben Sie auch das zugehörige Passwort ein."),
@@ -7716,6 +7783,7 @@ static DE: &[(&str, &str)] = &[
     ("Tool verification stopped", "Werkzeugprüfung gestoppt"),
     ("Total speed", "Gesamtgeschwindigkeit"),
     ("Transfer rate:", "Übertragungsrate:"),
+    ("Try again", "Erneut versuchen"),
     ("Try again; refresh the source if the same error persists", "Versuchen Sie es erneut; aktualisieren Sie die Quelle, wenn derselbe Fehler weiterhin auftritt"),
     ("Type", "Typ"),
     ("URL", "URL"),
@@ -7745,7 +7813,9 @@ static DE: &[(&str, &str)] = &[
     ("Verifying the update", "Update wird geprüft"),
     ("Video", "Video"),
     ("Video - quality, tracks, subtitles", "Video - Qualität, Spuren, Untertitel"),
+    ("Video and audio downloads use the media components; plain file downloads work without them.", "Video- und Audio-Downloads verwenden die Medienkomponenten; normale Datei-Downloads funktionieren auch ohne sie."),
     ("Video and audio inspection is disabled for your usage purpose.", "Die Video- und Audioanalyse ist für Ihren Verwendungszweck deaktiviert."),
+    ("Video and audio support could not be installed", "Video- und Audiounterstützung konnte nicht installiert werden"),
     ("Video and audio support could not be installed or updated · Tools > Install or update media support", "Video- und Audiounterstützung konnte nicht installiert oder aktualisiert werden · Extras > Medienunterstützung installieren oder aktualisieren"),
     ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "Video- und Audiounterstützung konnte nicht installiert oder aktualisiert werden. Versuchen Sie es erneut über Extras > Medienunterstützung installieren oder aktualisieren."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "Video- und Audiounterstützung ist noch nicht bereit; die App lädt die benötigten Komponenten selbst herunter."),
@@ -8030,6 +8100,8 @@ static ID: &[(&str, &str)] = &[
     ("Connections:", "Koneksi:"),
     ("Continue", "Lanjutkan"),
     ("Continue / Download", "Lanjutkan / Unduh"),
+    ("Continue in the background", "Lanjutkan di latar belakang"),
+    ("Continue without them", "Lanjutkan tanpa komponen"),
     ("Continues from the previous session", "Melanjutkan dari sesi sebelumnya"),
     ("Cookie permission was not granted", "Izin cookie tidak diberikan"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Cookie dari penyimpanan cookie browser yang berbeda tidak dapat digabungkan dalam satu permintaan media"),
@@ -8157,6 +8229,7 @@ static ID: &[(&str, &str)] = &[
     ("File types (zip, pdf; empty = all):", "Jenis file (zip, pdf; kosong = semua):"),
     ("File types to take over:", "Jenis file yang diambil alih:"),
     ("Filter", "Filter"),
+    ("Finish", "Selesai"),
     ("Finish live recordin&g and keep it", "Selesaikan rekaman langsung dan simpan (&G)"),
     ("Finish live recording and keep it", "Selesaikan rekaman langsung dan simpan"),
     ("Finish the scan first", "Selesaikan pemindaian terlebih dahulu"),
@@ -8179,6 +8252,7 @@ static ID: &[(&str, &str)] = &[
     ("Hold downloads while Windows Battery saver is on", "Tahan unduhan saat Penghemat baterai Windows aktif"),
     ("Host:", "Host:"),
     ("Hours must be a number", "Jam harus berupa angka"),
+    ("If you choose Later, it is installed when you exit SSDownload, which then stays closed.", "Jika Anda memilih Nanti, pembaruan dipasang saat Anda keluar dari SSDownload, lalu SSDownload tetap tertutup."),
     ("Ignore", "Abaikan"),
     ("Import list", "Impor daftar"),
     ("Include subdomains", "Sertakan subdomain"),
@@ -8186,6 +8260,7 @@ static ID: &[(&str, &str)] = &[
     ("Install missing", "Pasang yang hilang"),
     ("Install the extension in browsers...", "Pasang ekstensi di browser..."),
     ("Installed", "Terpasang"),
+    ("Installing video and audio support", "Memasang dukungan video dan audio"),
     ("Interface language:", "Bahasa antarmuka:"),
     ("Interface level:", "Tingkat antarmuka:"),
     ("Invalid AddRequest JSON", "JSON AddRequest tidak valid"),
@@ -8472,6 +8547,7 @@ static ID: &[(&str, &str)] = &[
     ("Request accepted", "Permintaan diterima"),
     ("Required media components are not installed", "Komponen media yang diperlukan tidak terpasang"),
     ("Resource not found (404)", "Sumber daya tidak ditemukan (404)"),
+    ("Restart now", "Mulai ulang sekarang"),
     ("Restart the download", "Mulai ulang unduhan"),
     ("Resume", "Lanjutkan"),
     ("Resume all", "Lanjutkan semua"),
@@ -8498,9 +8574,11 @@ static ID: &[(&str, &str)] = &[
     ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - pengelola file/video/audio asli Windows\n\nssdownload.exe                         Buka desktop\n  --background                          Mulai di baki sistem\n  --data-dir DIR                        Folder data pengguna terpisah\n  --add URL                             Tambahkan ke antrean; ulangi opsi atau tulis beberapa alamat untuk menambahkan beberapa\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Kembali setelah semua unduhan berakhir\n  --request-json FILE                    Tambahkan dari file JSON AddRequest\n  --action-json FILE                     Jalankan file JSON tindakan (mis. crawl situs)\n  --inspect URL                          Cetak informasi video/audio sebagai JSON\n  --status [--status-offset 0 --status-limit 100]   JSON status berhalaman\n  --diagnose [--diagnose-hours 24]      Ringkasan log peristiwa JSON (situs, kode, hasil)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Tampilkan pengaturan sebagai JSON, tanpa kata sandi\n  --set-settings FILE                    Ubah pengaturan yang disebut dalam file JSON dan pertahankan yang lain\n  --install-tools [--update-tools]       Pasang alat media terverifikasi\n  --setup-tools                          Pasang alat media yang hilang tanpa memulai aplikasi\n  --browser-setup                        Buka penyiapan browser\n  --remove-extension-policies            Hapus kebijakan ekstensi browser lama\n  --register-host | --unregister-host    Pendaftaran Native Messaging\n  --enable-autostart | --disable-autostart   Mulai saat masuk\n  --quit                                 Tutup aplikasi yang berjalan\n  --debug                                Mode pengembang (melewati wizard dan pemasangan alat otomatis)\n  --version | --help\n\nFILE yang ditulis sebagai - dibaca dari masukan standar.\nKode keluar: 0 selesai, 1 gagal, 2 ditolak aplikasi, 3 aplikasi tidak berjalan,\n4 unduhan yang ditunggu --wait tidak selesai.\n\nDRM tidak didukung. Batas jaringan dan sesi bergantung pada situs.\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload menambahkan ekstensi ke Chrome dan Edge sendiri. Saat Anda membuka browser berikutnya, klik <b>Aktifkan ekstensi</b> pada pemberitahuan <b>Ekstensi baru ditambahkan</b>."),
     ("SSDownload browser extension", "Ekstensi browser SSDownload"),
+    ("SSDownload closes, installs the update and opens again.", "SSDownload ditutup, memasang pembaruan, lalu dibuka kembali."),
     ("SSDownload could not be started in the background", "SSDownload tidak dapat dimulai di latar belakang"),
     ("SSDownload error", "Kesalahan SSDownload"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload telah mendaftarkan koneksi ke Firefox. Tambahkan add-on dari Firefox Add-ons (addons.mozilla.org)."),
+    ("SSDownload is installing an update and opens when it is done. Try again in a moment.", "SSDownload sedang memasang pembaruan dan akan terbuka setelah selesai. Coba lagi sebentar lagi."),
     ("SSDownload is running", "SSDownload sedang berjalan"),
     ("SSDownload may be running as administrator; close it and start it without administrator rights.", "SSDownload mungkin berjalan sebagai administrator; tutup lalu jalankan tanpa hak administrator."),
     ("SSDownload page markup", "Markup halaman SSDownload"),
@@ -8578,7 +8656,7 @@ static ID: &[(&str, &str)] = &[
     ("Start:", "Mulai:"),
     ("Starting URL:", "URL awal:"),
     ("Starting now", "Dimulai sekarang"),
-    ("Starting the installation; the application will reopen", "Memulai penginstalan; aplikasi akan dibuka kembali"),
+    ("Starting the installation", "Memulai penginstalan"),
     ("State", "Status"),
     ("States", "Status"),
     ("Status of the media components for video/audio downloads:", "Status komponen media untuk unduhan video/audio:"),
@@ -8717,6 +8795,7 @@ static ID: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "Pilihan kandidat kosong atau berisi duplikat."),
     ("The card window class could not be registered", "Kelas jendela kartu tidak dapat didaftarkan"),
     ("The change of folder was stopped; the files stayed in place", "Perubahan folder dihentikan; file tetap di tempatnya"),
+    ("The check of the installer did not finish in time", "Pemeriksaan penginstal tidak selesai tepat waktu"),
     ("The child process stderr could not be captured", "stderr proses anak tidak dapat ditangkap"),
     ("The child process stdout could not be captured", "stdout proses anak tidak dapat ditangkap"),
     ("The chunk encoding is not valid", "Pengodean potongan tidak valid"),
@@ -8752,6 +8831,7 @@ static ID: &[(&str, &str)] = &[
     ("The diagnostics package could not be completed", "Paket diagnostik tidak dapat diselesaikan"),
     ("The dialog window class could not be registered", "Kelas jendela dialog tidak dapat didaftarkan"),
     ("The digest did not match; downloading the file again", "Digest tidak cocok; mengunduh file lagi"),
+    ("The download continues if you close this window.", "Unduhan tetap berjalan jika Anda menutup jendela ini."),
     ("The download database was created by a newer SSDownload; install the current version.", "Basis data unduhan dibuat oleh SSDownload yang lebih baru; pasang versi saat ini."),
     ("The download directory could not be created", "Direktori unduhan tidak dapat dibuat"),
     ("The download engine could not be started", "Mesin unduhan tidak dapat dimulai"),
@@ -9210,6 +9290,7 @@ static ID: &[(&str, &str)] = &[
     ("The update feed does not contain valid JSON", "Feed pembaruan tidak berisi JSON yang valid"),
     ("The update feed signature could not be verified", "Tanda tangan feed pembaruan tidak dapat diverifikasi"),
     ("The update feed signature could not be verified; the update was rejected", "Tanda tangan feed pembaruan tidak dapat diverifikasi; pembaruan ditolak"),
+    ("The update is installed when SSDownload restarts.", "Pembaruan dipasang saat SSDownload dimulai ulang."),
     ("The update transfer protocol limit could not be applied", "Batas protokol transfer pembaruan tidak dapat diterapkan"),
     ("The user access token could not be opened", "Token akses pengguna tidak dapat dibuka"),
     ("The user name has changed; enter its password too.", "Nama pengguna berubah; masukkan juga kata sandinya."),
@@ -9280,6 +9361,7 @@ static ID: &[(&str, &str)] = &[
     ("Tool verification stopped", "Verifikasi alat dihentikan"),
     ("Total speed", "Kecepatan total"),
     ("Transfer rate:", "Laju transfer:"),
+    ("Try again", "Coba lagi"),
     ("Try again; refresh the source if the same error persists", "Coba lagi; segarkan sumber jika kesalahan yang sama berlanjut"),
     ("Type", "Jenis"),
     ("URL", "URL"),
@@ -9309,7 +9391,9 @@ static ID: &[(&str, &str)] = &[
     ("Verifying the update", "Memverifikasi pembaruan"),
     ("Video", "Video"),
     ("Video - quality, tracks, subtitles", "Video - kualitas, trek, subjudul"),
+    ("Video and audio downloads use the media components; plain file downloads work without them.", "Unduhan video dan audio menggunakan komponen media; unduhan file biasa berfungsi tanpanya."),
     ("Video and audio inspection is disabled for your usage purpose.", "Pemeriksaan video dan audio dinonaktifkan untuk tujuan penggunaan Anda."),
+    ("Video and audio support could not be installed", "Dukungan video dan audio tidak dapat dipasang"),
     ("Video and audio support could not be installed or updated · Tools > Install or update media support", "Dukungan video dan audio tidak dapat dipasang atau diperbarui · Alat > Pasang atau perbarui dukungan media"),
     ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "Dukungan video dan audio tidak dapat dipasang atau diperbarui. Coba lagi melalui Alat > Pasang atau perbarui dukungan media."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "Dukungan video dan audio belum siap; aplikasi mengunduh komponen yang diperlukan sendiri."),
@@ -9594,6 +9678,8 @@ static RO: &[(&str, &str)] = &[
     ("Connections:", "Conexiuni:"),
     ("Continue", "Continuați"),
     ("Continue / Download", "Continuați / Descărcați"),
+    ("Continue in the background", "Continuați în fundal"),
+    ("Continue without them", "Continuați fără ele"),
     ("Continues from the previous session", "Continuă din sesiunea anterioară"),
     ("Cookie permission was not granted", "Permisiunea pentru cookie-uri nu a fost acordată"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Cookie-urile din depozite de cookie-uri diferite ale browserului nu pot fi combinate într-o singură cerere media"),
@@ -9721,6 +9807,7 @@ static RO: &[(&str, &str)] = &[
     ("File types (zip, pdf; empty = all):", "Tipuri de fișier (zip, pdf; gol = toate):"),
     ("File types to take over:", "Tipuri de fișiere de preluat:"),
     ("Filter", "Filtru"),
+    ("Finish", "Finalizați"),
     ("Finish live recordin&g and keep it", "Încheiați înre&gistrarea live și păstrați-o"),
     ("Finish live recording and keep it", "Încheiați înregistrarea live și păstrați-o"),
     ("Finish the scan first", "Finalizați mai întâi scanarea"),
@@ -9743,6 +9830,7 @@ static RO: &[(&str, &str)] = &[
     ("Hold downloads while Windows Battery saver is on", "Suspendați descărcările cât timp economisirea bateriei Windows este activă"),
     ("Host:", "Gazdă:"),
     ("Hours must be a number", "Orele trebuie să fie un număr"),
+    ("If you choose Later, it is installed when you exit SSDownload, which then stays closed.", "Dacă alegeți Mai târziu, se instalează când ieșiți din SSDownload, care rămâne apoi închis."),
     ("Ignore", "Ignorați"),
     ("Import list", "Importați lista"),
     ("Include subdomains", "Includeți subdomeniile"),
@@ -9750,6 +9838,7 @@ static RO: &[(&str, &str)] = &[
     ("Install missing", "Instalați cele lipsă"),
     ("Install the extension in browsers...", "Instalați extensia în browsere..."),
     ("Installed", "Instalat"),
+    ("Installing video and audio support", "Se instalează suportul video și audio"),
     ("Interface language:", "Limba interfeței:"),
     ("Interface level:", "Nivelul interfeței:"),
     ("Invalid AddRequest JSON", "JSON AddRequest invalid"),
@@ -10036,6 +10125,7 @@ static RO: &[(&str, &str)] = &[
     ("Request accepted", "Cerere acceptată"),
     ("Required media components are not installed", "Componentele media necesare nu sunt instalate"),
     ("Resource not found (404)", "Resursa nu a fost găsită (404)"),
+    ("Restart now", "Repornire acum"),
     ("Restart the download", "Reporniți descărcarea"),
     ("Resume", "Reluați"),
     ("Resume all", "Reluați tot"),
@@ -10062,9 +10152,11 @@ static RO: &[(&str, &str)] = &[
     ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - manager nativ de fișiere/video/audio pentru Windows\n\nssdownload.exe                         Deschide desktopul\n  --background                          Pornește în zona de notificare\n  --data-dir DIR                        Dosar separat pentru datele utilizatorului\n  --add URL                             Adaugă în coadă; repetă opțiunea sau enumeră adresele pentru mai multe\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Revine când descărcările s-au încheiat\n  --request-json FILE                    Adaugă dintr-un fișier JSON AddRequest\n  --action-json FILE                     Rulează un fișier JSON de acțiune (de ex. o scanare de site)\n  --inspect URL                          Afișează informațiile video/audio ca JSON\n  --status [--status-offset 0 --status-limit 100]   Stare paginată în JSON\n  --diagnose [--diagnose-hours 24]      Rezumat JSON al jurnalului de evenimente (site, cod, rezultat)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Afișează setările ca JSON, fără parole\n  --set-settings FILE                    Schimbă setările numite într-un fișier JSON și le păstrează pe celelalte\n  --install-tools [--update-tools]       Instalează uneltele media verificate\n  --setup-tools                          Instalează uneltele media lipsă fără a porni aplicația\n  --browser-setup                        Deschide configurarea browserului\n  --remove-extension-policies            Elimină politica veche pentru extensia de browser\n  --register-host | --unregister-host    Înregistrare Native Messaging\n  --enable-autostart | --disable-autostart   Pornire la autentificare\n  --quit                                 Închide aplicația în execuție\n  --debug                                Mod dezvoltator (omite asistentul și instalarea automată a uneltelor)\n  --version | --help\n\nUn FILE dat ca - este citit de la intrarea standard.\nCoduri de ieșire: 0 gata, 1 eșuat, 2 refuzat de aplicație, 3 aplicația nu rulează,\n4 o descărcare așteptată de --wait nu s-a finalizat.\n\nDRM nu este acceptat. Limitele de rețea și de sesiune depind de site.\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload adaugă singur extensia în Chrome și Edge. Data viitoare când deschideți browserul, faceți clic pe <b>Activați extensia</b> în notificarea <b>Extensie nouă adăugată</b>."),
     ("SSDownload browser extension", "Extensia de browser SSDownload"),
+    ("SSDownload closes, installs the update and opens again.", "SSDownload se închide, instalează actualizarea și se deschide din nou."),
     ("SSDownload could not be started in the background", "SSDownload nu a putut fi pornit în fundal"),
     ("SSDownload error", "Eroare SSDownload"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload a înregistrat conexiunea la Firefox. Adăugați suplimentul din suplimentele Firefox (addons.mozilla.org)."),
+    ("SSDownload is installing an update and opens when it is done. Try again in a moment.", "SSDownload instalează o actualizare și se va deschide la final. Încercați din nou peste câteva momente."),
     ("SSDownload is running", "SSDownload rulează"),
     ("SSDownload may be running as administrator; close it and start it without administrator rights.", "Este posibil ca SSDownload să ruleze ca administrator; închide-l și pornește-l fără drepturi de administrator."),
     ("SSDownload page markup", "Marcajul paginii SSDownload"),
@@ -10142,7 +10234,7 @@ static RO: &[(&str, &str)] = &[
     ("Start:", "Început:"),
     ("Starting URL:", "URL de pornire:"),
     ("Starting now", "Se pornește acum"),
-    ("Starting the installation; the application will reopen", "Se pornește instalarea; aplicația se va redeschide"),
+    ("Starting the installation", "Se pornește instalarea"),
     ("State", "Stare"),
     ("States", "Stări"),
     ("Status of the media components for video/audio downloads:", "Starea componentelor media pentru descărcările video/audio:"),
@@ -10281,6 +10373,7 @@ static RO: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "Selecția de candidați este goală sau conține duplicate."),
     ("The card window class could not be registered", "Clasa ferestrei cardului nu a putut fi înregistrată"),
     ("The change of folder was stopped; the files stayed in place", "Schimbarea dosarului a fost oprită; fișierele au rămas la locul lor"),
+    ("The check of the installer did not finish in time", "Verificarea programului de instalare nu s-a încheiat la timp"),
     ("The child process stderr could not be captured", "Ieșirea de eroare a procesului copil nu a putut fi capturată"),
     ("The child process stdout could not be captured", "Ieșirea standard a procesului copil nu a putut fi capturată"),
     ("The chunk encoding is not valid", "Codificarea fragmentului nu este validă"),
@@ -10316,6 +10409,7 @@ static RO: &[(&str, &str)] = &[
     ("The diagnostics package could not be completed", "Pachetul de diagnostic nu a putut fi finalizat"),
     ("The dialog window class could not be registered", "Clasa ferestrei de dialog nu a putut fi înregistrată"),
     ("The digest did not match; downloading the file again", "Digestul nu a corespuns; fișierul este descărcat din nou"),
+    ("The download continues if you close this window.", "Descărcarea continuă dacă închideți această fereastră."),
     ("The download database was created by a newer SSDownload; install the current version.", "Baza de date a descărcărilor a fost creată de o versiune SSDownload mai nouă; instalați versiunea curentă."),
     ("The download directory could not be created", "Directorul de descărcare nu a putut fi creat"),
     ("The download engine could not be started", "Motorul de descărcare nu a putut fi pornit"),
@@ -10774,6 +10868,7 @@ static RO: &[(&str, &str)] = &[
     ("The update feed does not contain valid JSON", "Fluxul de actualizare nu conține JSON valid"),
     ("The update feed signature could not be verified", "Semnătura fluxului de actualizare nu a putut fi verificată"),
     ("The update feed signature could not be verified; the update was rejected", "Semnătura fluxului de actualizare nu a putut fi verificată; actualizarea a fost respinsă"),
+    ("The update is installed when SSDownload restarts.", "Actualizarea se instalează la repornirea SSDownload."),
     ("The update transfer protocol limit could not be applied", "Limita de protocol a transferului de actualizare nu a putut fi aplicată"),
     ("The user access token could not be opened", "Tokenul de acces al utilizatorului nu a putut fi deschis"),
     ("The user name has changed; enter its password too.", "Numele de utilizator s-a schimbat; introduceți și parola lui."),
@@ -10844,6 +10939,7 @@ static RO: &[(&str, &str)] = &[
     ("Tool verification stopped", "Verificarea uneltei s-a oprit"),
     ("Total speed", "Viteză totală"),
     ("Transfer rate:", "Rată de transfer:"),
+    ("Try again", "Încercați din nou"),
     ("Try again; refresh the source if the same error persists", "Încercați din nou; reîmprospătați sursa dacă aceeași eroare persistă"),
     ("Type", "Tip"),
     ("URL", "URL"),
@@ -10873,7 +10969,9 @@ static RO: &[(&str, &str)] = &[
     ("Verifying the update", "Se verifică actualizarea"),
     ("Video", "Video"),
     ("Video - quality, tracks, subtitles", "Video - calitate, piste, subtitrări"),
+    ("Video and audio downloads use the media components; plain file downloads work without them.", "Descărcările video și audio folosesc componentele media; descărcările de fișiere obișnuite funcționează fără ele."),
     ("Video and audio inspection is disabled for your usage purpose.", "Inspecția video și audio este dezactivată pentru scopul dvs. de utilizare."),
+    ("Video and audio support could not be installed", "Suportul video și audio nu a putut fi instalat"),
     ("Video and audio support could not be installed or updated · Tools > Install or update media support", "Suportul video și audio nu a putut fi instalat sau actualizat · Unelte > Instalați sau actualizați suportul media"),
     ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "Suportul video și audio nu a putut fi instalat sau actualizat. Încercați din nou din Unelte > Instalați sau actualizați suportul media."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "Suportul video și audio nu este încă pregătit; aplicația descarcă singură componentele necesare."),
@@ -11158,6 +11256,8 @@ static ZH: &[(&str, &str)] = &[
     ("Connections:", "连接数："),
     ("Continue", "继续"),
     ("Continue / Download", "继续 / 下载"),
+    ("Continue in the background", "在后台继续"),
+    ("Continue without them", "不安装并继续"),
     ("Continues from the previous session", "从上次会话继续"),
     ("Cookie permission was not granted", "未授予 Cookie 权限"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "来自不同浏览器 Cookie 存储的 Cookie 不能合并到一个媒体请求中"),
@@ -11285,6 +11385,7 @@ static ZH: &[(&str, &str)] = &[
     ("File types (zip, pdf; empty = all):", "文件类型（zip, pdf；留空 = 全部）："),
     ("File types to take over:", "要接管的文件类型："),
     ("Filter", "筛选"),
+    ("Finish", "完成"),
     ("Finish live recordin&g and keep it", "结束直播录制并保留(&G)"),
     ("Finish live recording and keep it", "结束直播录制并保留"),
     ("Finish the scan first", "先完成扫描"),
@@ -11307,6 +11408,7 @@ static ZH: &[(&str, &str)] = &[
     ("Hold downloads while Windows Battery saver is on", "Windows 节电模式开启时暂停下载"),
     ("Host:", "主机："),
     ("Hours must be a number", "小时必须是数字"),
+    ("If you choose Later, it is installed when you exit SSDownload, which then stays closed.", "如果选择“稍后”，更新将在您退出 SSDownload 时安装，之后 SSDownload 保持关闭。"),
     ("Ignore", "忽略"),
     ("Import list", "导入列表"),
     ("Include subdomains", "包含子域名"),
@@ -11314,6 +11416,7 @@ static ZH: &[(&str, &str)] = &[
     ("Install missing", "安装缺失项"),
     ("Install the extension in browsers...", "在浏览器中安装扩展..."),
     ("Installed", "已安装"),
+    ("Installing video and audio support", "正在安装视频和音频支持"),
     ("Interface language:", "界面语言："),
     ("Interface level:", "界面级别："),
     ("Invalid AddRequest JSON", "无效的 AddRequest JSON"),
@@ -11600,6 +11703,7 @@ static ZH: &[(&str, &str)] = &[
     ("Request accepted", "请求已接受"),
     ("Required media components are not installed", "未安装所需的媒体组件"),
     ("Resource not found (404)", "找不到资源 (404)"),
+    ("Restart now", "立即重启"),
     ("Restart the download", "重新开始下载"),
     ("Resume", "继续"),
     ("Resume all", "全部继续"),
@@ -11626,9 +11730,11 @@ static ZH: &[(&str, &str)] = &[
     ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - 原生 Windows 文件/视频/音频管理器\n\nssdownload.exe                         打开桌面版\n  --background                          在系统托盘启动\n  --data-dir DIR                        独立的用户数据文件夹\n  --add URL                             添加到队列；重复此选项或直接列出多个地址可添加多个下载\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              下载全部结束后返回\n  --request-json FILE                    从 AddRequest JSON 文件添加\n  --action-json FILE                     运行操作 JSON 文件（例如网站抓取）\n  --inspect URL                          以 JSON 输出视频/音频信息\n  --status [--status-offset 0 --status-limit 100]   分页状态 JSON\n  --diagnose [--diagnose-hours 24]      事件日志摘要 JSON（网站、代码、结果）\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         以 JSON 输出设置，不含密码\n  --set-settings FILE                    更改 JSON 文件中列出的设置，其余保持不变\n  --install-tools [--update-tools]       安装已验证的媒体组件\n  --setup-tools                          不启动应用，安装缺失的媒体组件\n  --browser-setup                        打开浏览器设置\n  --remove-extension-policies            移除旧的浏览器扩展策略\n  --register-host | --unregister-host    本机消息注册\n  --enable-autostart | --disable-autostart   登录时启动\n  --quit                                 关闭正在运行的应用\n  --debug                                开发者模式（跳过向导和自动安装媒体组件）\n  --version | --help\n\n以 - 给出的 FILE 从标准输入读取。\n退出代码：0 完成，1 失败，2 被应用拒绝，3 应用未运行，\n4 --wait 等待的某个下载未完成。\n\n不支持 DRM。网络和会话限制取决于网站。\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload 会自行将扩展添加到 Chrome 和 Edge。下次打开浏览器时，在 <b>已添加新扩展</b> 提示上点击 <b>启用扩展</b>。"),
     ("SSDownload browser extension", "SSDownload 浏览器扩展"),
+    ("SSDownload closes, installs the update and opens again.", "SSDownload 将关闭、安装更新，然后重新打开。"),
     ("SSDownload could not be started in the background", "SSDownload 无法在后台启动"),
     ("SSDownload error", "SSDownload 错误"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload 已注册与 Firefox 的连接。请从 Firefox 附加组件（addons.mozilla.org）添加该附加组件。"),
+    ("SSDownload is installing an update and opens when it is done. Try again in a moment.", "SSDownload 正在安装更新，完成后会自动打开。请稍后重试。"),
     ("SSDownload is running", "SSDownload 正在运行"),
     ("SSDownload may be running as administrator; close it and start it without administrator rights.", "SSDownload 可能正以管理员身份运行；请将其关闭，然后在没有管理员权限的情况下启动。"),
     ("SSDownload page markup", "SSDownload 页面标记"),
@@ -11706,7 +11812,7 @@ static ZH: &[(&str, &str)] = &[
     ("Start:", "开始时间："),
     ("Starting URL:", "起始 URL："),
     ("Starting now", "立即开始"),
-    ("Starting the installation; the application will reopen", "正在开始安装，应用程序将重新打开"),
+    ("Starting the installation", "正在启动安装"),
     ("State", "状态"),
     ("States", "状态"),
     ("Status of the media components for video/audio downloads:", "视频/音频下载的媒体组件状态："),
@@ -11845,6 +11951,7 @@ static ZH: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "候选项选择为空或包含重复项。"),
     ("The card window class could not be registered", "无法注册卡片窗口类"),
     ("The change of folder was stopped; the files stayed in place", "更改文件夹已停止；文件保留在原位置"),
+    ("The check of the installer did not finish in time", "安装程序的校验未能及时完成"),
     ("The child process stderr could not be captured", "无法捕获子进程标准错误"),
     ("The child process stdout could not be captured", "无法捕获子进程标准输出"),
     ("The chunk encoding is not valid", "数据块编码无效"),
@@ -11880,6 +11987,7 @@ static ZH: &[(&str, &str)] = &[
     ("The diagnostics package could not be completed", "诊断包无法完成"),
     ("The dialog window class could not be registered", "无法注册对话框窗口类"),
     ("The digest did not match; downloading the file again", "摘要不匹配，正在重新下载文件"),
+    ("The download continues if you close this window.", "关闭此窗口后，下载仍会继续。"),
     ("The download database was created by a newer SSDownload; install the current version.", "下载数据库由更新版本的 SSDownload 创建；请安装当前版本。"),
     ("The download directory could not be created", "无法创建下载目录"),
     ("The download engine could not be started", "无法启动下载引擎"),
@@ -12338,6 +12446,7 @@ static ZH: &[(&str, &str)] = &[
     ("The update feed does not contain valid JSON", "更新源不包含有效的 JSON"),
     ("The update feed signature could not be verified", "无法验证更新源签名"),
     ("The update feed signature could not be verified; the update was rejected", "无法验证更新源签名，更新已拒绝"),
+    ("The update is installed when SSDownload restarts.", "更新将在 SSDownload 重启时安装。"),
     ("The update transfer protocol limit could not be applied", "无法应用更新传输协议限制"),
     ("The user access token could not be opened", "无法打开用户访问令牌"),
     ("The user name has changed; enter its password too.", "用户名已更改；请同时输入其密码。"),
@@ -12408,6 +12517,7 @@ static ZH: &[(&str, &str)] = &[
     ("Tool verification stopped", "工具校验已停止"),
     ("Total speed", "总速度"),
     ("Transfer rate:", "传输速率："),
+    ("Try again", "再试一次"),
     ("Try again; refresh the source if the same error persists", "请重试；若错误持续，请刷新来源"),
     ("Type", "类型"),
     ("URL", "URL"),
@@ -12437,7 +12547,9 @@ static ZH: &[(&str, &str)] = &[
     ("Verifying the update", "正在校验更新"),
     ("Video", "视频"),
     ("Video - quality, tracks, subtitles", "视频 - 画质、轨道、字幕"),
+    ("Video and audio downloads use the media components; plain file downloads work without them.", "视频和音频下载需要媒体组件；普通文件下载无需这些组件。"),
     ("Video and audio inspection is disabled for your usage purpose.", "当前使用用途已禁用视频和音频检测。"),
+    ("Video and audio support could not be installed", "无法安装视频和音频支持"),
     ("Video and audio support could not be installed or updated · Tools > Install or update media support", "无法安装或更新视频和音频支持 · 工具 > 安装或更新媒体支持"),
     ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "无法安装或更新视频和音频支持。请通过 工具 > 安装或更新媒体支持 重试。"),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "视频和音频支持尚未就绪；应用会自行下载所需组件。"),
@@ -12722,6 +12834,8 @@ static PL: &[(&str, &str)] = &[
     ("Connections:", "Połączenia:"),
     ("Continue", "Kontynuuj"),
     ("Continue / Download", "Kontynuuj / Pobierz"),
+    ("Continue in the background", "Kontynuuj w tle"),
+    ("Continue without them", "Kontynuuj bez nich"),
     ("Continues from the previous session", "Kontynuowane z poprzedniej sesji"),
     ("Cookie permission was not granted", "Nie udzielono uprawnienia do plików cookie"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Plików cookie z różnych magazynów przeglądarki nie można łączyć w jednym żądaniu multimediów"),
@@ -12849,6 +12963,7 @@ static PL: &[(&str, &str)] = &[
     ("File types (zip, pdf; empty = all):", "Typy (zip, pdf; puste = wszystkie):"),
     ("File types to take over:", "Typy plików do przejęcia:"),
     ("Filter", "Filtr"),
+    ("Finish", "Zakończ"),
     ("Finish live recordin&g and keep it", "Zakończ na&granie na żywo i zachowaj je"),
     ("Finish live recording and keep it", "Zakończ nagranie na żywo i zachowaj je"),
     ("Finish the scan first", "Najpierw ukończ skanowanie"),
@@ -12871,6 +12986,7 @@ static PL: &[(&str, &str)] = &[
     ("Hold downloads while Windows Battery saver is on", "Wstrzymuj pobieranie, gdy włączone jest Oszczędzanie baterii systemu Windows"),
     ("Host:", "Host:"),
     ("Hours must be a number", "Godziny muszą być liczbą"),
+    ("If you choose Later, it is installed when you exit SSDownload, which then stays closed.", "Po wybraniu „Później” zostanie zainstalowana przy zakończeniu SSDownload, który pozostanie zamknięty."),
     ("Ignore", "Ignoruj"),
     ("Import list", "Importuj listę"),
     ("Include subdomains", "Uwzględnij subdomeny"),
@@ -12878,6 +12994,7 @@ static PL: &[(&str, &str)] = &[
     ("Install missing", "Zainstaluj brakujące"),
     ("Install the extension in browsers...", "Zainstaluj rozszerzenie w przeglądarkach..."),
     ("Installed", "Zainstalowane"),
+    ("Installing video and audio support", "Instalowanie obsługi wideo i audio"),
     ("Interface language:", "Język interfejsu:"),
     ("Interface level:", "Poziom interfejsu:"),
     ("Invalid AddRequest JSON", "Nieprawidłowy JSON AddRequest"),
@@ -13164,6 +13281,7 @@ static PL: &[(&str, &str)] = &[
     ("Request accepted", "Żądanie przyjęte"),
     ("Required media components are not installed", "Wymagane składniki multimedialne nie są zainstalowane"),
     ("Resource not found (404)", "Nie znaleziono zasobu (404)"),
+    ("Restart now", "Uruchom ponownie teraz"),
     ("Restart the download", "Rozpocznij pobieranie od nowa"),
     ("Resume", "Wznów"),
     ("Resume all", "Wznów wszystkie"),
@@ -13190,9 +13308,11 @@ static PL: &[(&str, &str)] = &[
     ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - natywny menedżer plików/wideo/audio dla Windows\n\nssdownload.exe                         Otwórz aplikację desktopową\n  --background                          Uruchom w obszarze powiadomień\n  --data-dir DIR                        Osobny folder danych użytkownika\n  --add URL                             Dodaj do kolejki; dla wielu powtórz opcję lub podaj same adresy\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Zakończ działanie, gdy pobierania się skończą\n  --request-json FILE                    Dodaj z pliku JSON AddRequest\n  --action-json FILE                     Uruchom plik JSON akcji (np. przeszukiwanie witryny)\n  --inspect URL                          Wypisz informacje o wideo/audio jako JSON\n  --status [--status-offset 0 --status-limit 100]   Stronicowany status JSON\n  --diagnose [--diagnose-hours 24]      Podsumowanie dziennika zdarzeń JSON (witryna, kod, wynik)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Wypisz ustawienia jako JSON, bez haseł\n  --set-settings FILE                    Zmień ustawienia podane w pliku JSON, pozostałe zachowaj\n  --install-tools [--update-tools]       Zainstaluj zweryfikowane składniki multimedialne\n  --setup-tools                          Zainstaluj brakujące składniki multimedialne bez uruchamiania aplikacji\n  --browser-setup                        Otwórz konfigurację przeglądarki\n  --remove-extension-policies            Usuń starsze zasady rozszerzenia przeglądarki\n  --register-host | --unregister-host    Rejestracja Native Messaging\n  --enable-autostart | --disable-autostart   Uruchamiaj przy logowaniu\n  --quit                                 Zamknij uruchomioną aplikację\n  --debug                                Tryb deweloperski (pomija kreatora i automatyczną instalację składników)\n  --version | --help\n\nPlik FILE podany jako - jest czytany ze standardowego wejścia.\nKody wyjścia: 0 gotowe, 1 błąd, 2 odmowa aplikacji, 3 aplikacja nie działa,\n4 pobieranie, na które czekała opcja --wait, nie zostało ukończone.\n\nDRM nie jest obsługiwane. Limity sieci i sesji zależą od witryny.\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload sam dodaje rozszerzenie do Chrome i Edge. Przy następnym otwarciu przeglądarki kliknij <b>Włącz rozszerzenie</b> w powiadomieniu <b>Dodano nowe rozszerzenie</b>."),
     ("SSDownload browser extension", "Rozszerzenie SSDownload do przeglądarki"),
+    ("SSDownload closes, installs the update and opens again.", "SSDownload zamknie się, zainstaluje aktualizację i otworzy się ponownie."),
     ("SSDownload could not be started in the background", "Nie udało się uruchomić SSDownload w tle"),
     ("SSDownload error", "Błąd SSDownload"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload zarejestrował połączenie z przeglądarką Firefox. Dodaj dodatek z Firefox Add-ons (addons.mozilla.org)."),
+    ("SSDownload is installing an update and opens when it is done. Try again in a moment.", "SSDownload instaluje aktualizację i otworzy się po jej zakończeniu. Spróbuj ponownie za chwilę."),
     ("SSDownload is running", "SSDownload jest uruchomiony"),
     ("SSDownload may be running as administrator; close it and start it without administrator rights.", "SSDownload może działać jako administrator; zamknij program i uruchom go bez uprawnień administratora."),
     ("SSDownload page markup", "Znaczniki strony SSDownload"),
@@ -13270,7 +13390,7 @@ static PL: &[(&str, &str)] = &[
     ("Start:", "Start:"),
     ("Starting URL:", "Początkowy adres URL:"),
     ("Starting now", "Rozpoczynanie teraz"),
-    ("Starting the installation; the application will reopen", "Rozpoczynanie instalacji; aplikacja otworzy się ponownie"),
+    ("Starting the installation", "Rozpoczynanie instalacji"),
     ("State", "Stan"),
     ("States", "Stany"),
     ("Status of the media components for video/audio downloads:", "Stan składników multimedialnych do pobierania wideo/audio:"),
@@ -13409,6 +13529,7 @@ static PL: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "Wybór pozycji jest pusty lub zawiera duplikaty."),
     ("The card window class could not be registered", "Nie udało się zarejestrować klasy okna karty"),
     ("The change of folder was stopped; the files stayed in place", "Zmianę folderu zatrzymano; pliki pozostały na miejscu"),
+    ("The check of the installer did not finish in time", "Sprawdzanie instalatora nie zakończyło się na czas"),
     ("The child process stderr could not be captured", "Nie udało się przechwycić stderr procesu potomnego"),
     ("The child process stdout could not be captured", "Nie udało się przechwycić stdout procesu potomnego"),
     ("The chunk encoding is not valid", "Kodowanie fragmentów (chunk) jest nieprawidłowe"),
@@ -13444,6 +13565,7 @@ static PL: &[(&str, &str)] = &[
     ("The diagnostics package could not be completed", "Nie udało się ukończyć pakietu diagnostycznego"),
     ("The dialog window class could not be registered", "Nie udało się zarejestrować klasy okna dialogowego"),
     ("The digest did not match; downloading the file again", "Skrót się nie zgadzał; ponowne pobieranie pliku"),
+    ("The download continues if you close this window.", "Pobieranie trwa nadal po zamknięciu tego okna."),
     ("The download database was created by a newer SSDownload; install the current version.", "Baza pobrań została utworzona przez nowszy SSDownload; zainstaluj najnowszą wersję."),
     ("The download directory could not be created", "Nie udało się utworzyć folderu pobierania"),
     ("The download engine could not be started", "Nie udało się uruchomić silnika pobierania"),
@@ -13902,6 +14024,7 @@ static PL: &[(&str, &str)] = &[
     ("The update feed does not contain valid JSON", "Kanał aktualizacji nie zawiera prawidłowego JSON"),
     ("The update feed signature could not be verified", "Nie udało się zweryfikować podpisu kanału aktualizacji"),
     ("The update feed signature could not be verified; the update was rejected", "Nie udało się zweryfikować podpisu kanału aktualizacji; aktualizację odrzucono"),
+    ("The update is installed when SSDownload restarts.", "Aktualizacja zostanie zainstalowana po ponownym uruchomieniu SSDownload."),
     ("The update transfer protocol limit could not be applied", "Nie udało się zastosować limitu protokołu transferu aktualizacji"),
     ("The user access token could not be opened", "Nie udało się otworzyć tokenu dostępu użytkownika"),
     ("The user name has changed; enter its password too.", "Nazwa użytkownika się zmieniła; podaj też hasło tego użytkownika."),
@@ -13972,6 +14095,7 @@ static PL: &[(&str, &str)] = &[
     ("Tool verification stopped", "Weryfikację narzędzia zatrzymano"),
     ("Total speed", "Łączna prędkość"),
     ("Transfer rate:", "Szybkość transferu:"),
+    ("Try again", "Spróbuj ponownie"),
     ("Try again; refresh the source if the same error persists", "Spróbuj ponownie; odśwież źródło, jeśli ten sam błąd się utrzymuje"),
     ("Type", "Typ"),
     ("URL", "URL"),
@@ -14001,7 +14125,9 @@ static PL: &[(&str, &str)] = &[
     ("Verifying the update", "Weryfikowanie aktualizacji"),
     ("Video", "Wideo"),
     ("Video - quality, tracks, subtitles", "Wideo - jakość, ścieżki, napisy"),
+    ("Video and audio downloads use the media components; plain file downloads work without them.", "Pobieranie wideo i audio korzysta ze składników multimedialnych; pobieranie zwykłych plików działa bez nich."),
     ("Video and audio inspection is disabled for your usage purpose.", "Inspekcja wideo i dźwięku jest wyłączona w Twoim trybie użytkowania."),
+    ("Video and audio support could not be installed", "Nie udało się zainstalować obsługi wideo i audio"),
     ("Video and audio support could not be installed or updated · Tools > Install or update media support", "Nie udało się zainstalować ani zaktualizować obsługi wideo i audio · Narzędzia > Zainstaluj lub zaktualizuj obsługę multimediów"),
     ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "Nie udało się zainstalować ani zaktualizować obsługi wideo i audio. Spróbuj ponownie przez Narzędzia > Zainstaluj lub zaktualizuj obsługę multimediów."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "Obsługa wideo i audio nie jest jeszcze gotowa; aplikacja sama pobiera wymagane składniki."),
@@ -14286,6 +14412,8 @@ static UK: &[(&str, &str)] = &[
     ("Connections:", "З’єднання:"),
     ("Continue", "Продовжити"),
     ("Continue / Download", "Продовжити / Завантажити"),
+    ("Continue in the background", "Продовжити у фоні"),
+    ("Continue without them", "Продовжити без них"),
     ("Continues from the previous session", "Продовжиться з попереднього сеансу"),
     ("Cookie permission was not granted", "Дозвіл на використання файлів cookie не надано"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Файли cookie з різних сховищ cookie браузера не можна поєднати в одному запиті медіа"),
@@ -14413,6 +14541,7 @@ static UK: &[(&str, &str)] = &[
     ("File types (zip, pdf; empty = all):", "Типи файлів (zip, pdf; порожньо = усі):"),
     ("File types to take over:", "Типи файлів для перехоплення:"),
     ("Filter", "Фільтр"),
+    ("Finish", "Завершити"),
     ("Finish live recordin&g and keep it", "&Завершити запис трансляції та зберегти його"),
     ("Finish live recording and keep it", "Завершити запис трансляції та зберегти його"),
     ("Finish the scan first", "Спершу завершіть сканування"),
@@ -14435,6 +14564,7 @@ static UK: &[(&str, &str)] = &[
     ("Hold downloads while Windows Battery saver is on", "Притримувати завантаження, коли у Windows увімкнено заощадження заряду"),
     ("Host:", "Хост:"),
     ("Hours must be a number", "Кількість годин має бути числом"),
+    ("If you choose Later, it is installed when you exit SSDownload, which then stays closed.", "Якщо вибрати «Пізніше», воно встановиться під час виходу з SSDownload, після чого SSDownload залишиться закритим."),
     ("Ignore", "Ігнорувати"),
     ("Import list", "Імпорт списку"),
     ("Include subdomains", "Включно з піддоменами"),
@@ -14442,6 +14572,7 @@ static UK: &[(&str, &str)] = &[
     ("Install missing", "Встановити відсутні"),
     ("Install the extension in browsers...", "Встановити розширення в браузерах..."),
     ("Installed", "Встановлено"),
+    ("Installing video and audio support", "Встановлення підтримки відео та аудіо"),
     ("Interface language:", "Мова інтерфейсу:"),
     ("Interface level:", "Рівень інтерфейсу:"),
     ("Invalid AddRequest JSON", "Недійсний JSON AddRequest"),
@@ -14728,6 +14859,7 @@ static UK: &[(&str, &str)] = &[
     ("Request accepted", "Запит прийнято"),
     ("Required media components are not installed", "Потрібні медіакомпоненти не встановлено"),
     ("Resource not found (404)", "Ресурс не знайдено (404)"),
+    ("Restart now", "Перезапустити зараз"),
     ("Restart the download", "Почати завантаження заново"),
     ("Resume", "Відновити"),
     ("Resume all", "Відновити всі"),
@@ -14754,9 +14886,11 @@ static UK: &[(&str, &str)] = &[
     ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - нативний менеджер файлів/відео/аудіо для Windows\n\nssdownload.exe                         Відкрити головне вікно\n  --background                          Запустити в системному треї\n  --data-dir DIR                        Окрема папка даних користувача\n  --add URL                             Додати до черги; для кількох адрес повторіть параметр або просто перелічіть їх\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Повернути керування, коли завантаження завершаться\n  --request-json FILE                    Додати з файлу JSON AddRequest\n  --action-json FILE                     Виконати дію з файлу JSON (наприклад, сканування сайту)\n  --inspect URL                          Вивести відомості про відео/аудіо у форматі JSON\n  --status [--status-offset 0 --status-limit 100]   Стан у форматі JSON, посторінково\n  --diagnose [--diagnose-hours 24]      Зведення журналу подій у форматі JSON (сайт, код, результат)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Вивести налаштування у форматі JSON без паролів\n  --set-settings FILE                    Змінити налаштування, вказані у файлі JSON, а решту залишити\n  --install-tools [--update-tools]       Встановити перевірені медіаінструменти\n  --setup-tools                          Встановити відсутні медіаінструменти, не запускаючи додаток\n  --browser-setup                        Відкрити налаштування браузера\n  --remove-extension-policies            Видалити застарілу політику розширення браузера\n  --register-host | --unregister-host    Реєстрація Native Messaging\n  --enable-autostart | --disable-autostart   Запуск під час входу в систему\n  --quit                                 Закрити запущений додаток\n  --debug                                Режим розробника (пропускає майстер і автоматичне встановлення інструментів)\n  --version | --help\n\nЯкщо замість FILE вказано -, дані читаються зі стандартного вводу.\nКоди завершення: 0 - виконано, 1 - помилка, 2 - відхилено додатком, 3 - додаток не запущено,\n4 - завантаження, на яке очікував --wait, не завершено успішно.\n\nDRM не підтримується. Обмеження мережі та сеансу залежать від сайту.\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload самостійно додає розширення до Chrome та Edge. Коли наступного разу відкриєте браузер, натисніть <b>Увімкнути розширення</b> у сповіщенні <b>Додано нове розширення</b>."),
     ("SSDownload browser extension", "Розширення браузера SSDownload"),
+    ("SSDownload closes, installs the update and opens again.", "SSDownload закриється, встановить оновлення та відкриється знову."),
     ("SSDownload could not be started in the background", "Не вдалося запустити SSDownload у фоновому режимі"),
     ("SSDownload error", "Помилка SSDownload"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload зареєстрував підключення до Firefox. Додайте розширення з Firefox Add-ons (addons.mozilla.org)."),
+    ("SSDownload is installing an update and opens when it is done. Try again in a moment.", "SSDownload встановлює оновлення й відкриється після завершення. Спробуйте ще раз за мить."),
     ("SSDownload is running", "SSDownload працює"),
     ("SSDownload may be running as administrator; close it and start it without administrator rights.", "Можливо, SSDownload запущено від імені адміністратора; закрийте його та запустіть без прав адміністратора."),
     ("SSDownload page markup", "Розмітка сторінки (SSDownload)"),
@@ -14834,7 +14968,7 @@ static UK: &[(&str, &str)] = &[
     ("Start:", "Початок:"),
     ("Starting URL:", "Початкова URL-адреса:"),
     ("Starting now", "Запускається зараз"),
-    ("Starting the installation; the application will reopen", "Запуск встановлення; додаток відкриється знову"),
+    ("Starting the installation", "Запуск встановлення"),
     ("State", "Стан"),
     ("States", "Стани"),
     ("Status of the media components for video/audio downloads:", "Стан медіакомпонентів для завантаження відео/аудіо:"),
@@ -14973,6 +15107,7 @@ static UK: &[(&str, &str)] = &[
     ("The candidate selection is empty or contains duplicates.", "Вибір кандидатів порожній або містить повтори."),
     ("The card window class could not be registered", "Не вдалося зареєструвати клас вікна картки"),
     ("The change of folder was stopped; the files stayed in place", "Зміну папки зупинено; файли залишилися на місці"),
+    ("The check of the installer did not finish in time", "Перевірка інсталятора не завершилася вчасно"),
     ("The child process stderr could not be captured", "Не вдалося перехопити stderr дочірнього процесу"),
     ("The child process stdout could not be captured", "Не вдалося перехопити stdout дочірнього процесу"),
     ("The chunk encoding is not valid", "Кодування блока недійсне"),
@@ -15008,6 +15143,7 @@ static UK: &[(&str, &str)] = &[
     ("The diagnostics package could not be completed", "Не вдалося завершити створення діагностичного пакета"),
     ("The dialog window class could not be registered", "Не вдалося зареєструвати клас діалогового вікна"),
     ("The digest did not match; downloading the file again", "Хеш не збігається; файл завантажується знову"),
+    ("The download continues if you close this window.", "Завантаження триватиме, якщо закрити це вікно."),
     ("The download database was created by a newer SSDownload; install the current version.", "Базу даних завантажень створено в новішій версії SSDownload; установіть актуальну версію."),
     ("The download directory could not be created", "Не вдалося створити папку завантажень"),
     ("The download engine could not be started", "Не вдалося запустити модуль завантаження"),
@@ -15466,6 +15602,7 @@ static UK: &[(&str, &str)] = &[
     ("The update feed does not contain valid JSON", "Канал оновлень не містить дійсних даних JSON"),
     ("The update feed signature could not be verified", "Не вдалося перевірити підпис каналу оновлень"),
     ("The update feed signature could not be verified; the update was rejected", "Не вдалося перевірити підпис каналу оновлень; оновлення відхилено"),
+    ("The update is installed when SSDownload restarts.", "Оновлення встановиться після перезапуску SSDownload."),
     ("The update transfer protocol limit could not be applied", "Не вдалося застосувати обмеження протоколу для передачі оновлення"),
     ("The user access token could not be opened", "Не вдалося відкрити маркер доступу користувача"),
     ("The user name has changed; enter its password too.", "Ім’я користувача змінилося; введіть також його пароль."),
@@ -15536,6 +15673,7 @@ static UK: &[(&str, &str)] = &[
     ("Tool verification stopped", "Перевірку інструментів зупинено"),
     ("Total speed", "Загальна швидкість"),
     ("Transfer rate:", "Швидкість передачі:"),
+    ("Try again", "Спробувати ще раз"),
     ("Try again; refresh the source if the same error persists", "Спробуйте ще раз; якщо та сама помилка повторюється, оновіть джерело"),
     ("Type", "Тип"),
     ("URL", "URL"),
@@ -15565,7 +15703,9 @@ static UK: &[(&str, &str)] = &[
     ("Verifying the update", "Перевірка оновлення"),
     ("Video", "Відео"),
     ("Video - quality, tracks, subtitles", "Відео - якість, доріжки, субтитри"),
+    ("Video and audio downloads use the media components; plain file downloads work without them.", "Завантаження відео та аудіо використовують медіакомпоненти; звичайні файли завантажуються й без них."),
     ("Video and audio inspection is disabled for your usage purpose.", "Перевірку відео та аудіо вимкнено для вашого режиму використання."),
+    ("Video and audio support could not be installed", "Не вдалося встановити підтримку відео та аудіо"),
     ("Video and audio support could not be installed or updated · Tools > Install or update media support", "Не вдалося встановити або оновити підтримку відео та аудіо · «Інструменти» > «Встановити або оновити підтримку медіа»"),
     ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "Не вдалося встановити або оновити підтримку відео та аудіо. Спробуйте ще раз через меню «Інструменти» > «Встановити або оновити підтримку медіа»."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "Підтримка відео та аудіо ще не готова; додаток сам завантажує потрібні компоненти."),
@@ -15692,6 +15832,9 @@ macro_rules! __ui_template_ar {
     (" · Playlist: {n} items") => {
         " · قائمة التشغيل: عدد العناصر {n}"
     };
+    (" · Restart to update ({candidate})") => {
+        " · أعد التشغيل للتحديث ({candidate})"
+    };
     (" · Update available ({candidate})") => {
         " · يتوفر تحديث ({candidate})"
     };
@@ -15706,6 +15849,9 @@ macro_rules! __ui_template_ar {
     };
     ("&Install update ({version})...") => {
         "ت&ثبيت التحديث ({version})..."
+    };
+    ("&Restart to update ({version})...") => {
+        "إعادة التشغيل للت&ثبيت ({version})..."
     };
     (", 1 page could not be fetched: {0}") => {
         "، تعذّر جلب صفحة واحدة: {0}"
@@ -15950,6 +16096,9 @@ macro_rules! __ui_template_ar {
     ("Resolutions seen in the analysis: {list}") => {
         "الدقات الظاهرة في التحليل: {list}"
     };
+    ("Restart to update ({version})...") => {
+        "إعادة التشغيل للتحديث ({version})..."
+    };
     ("Resume: {0}") => {
         "استئناف: {0}"
     };
@@ -15958,6 +16107,9 @@ macro_rules! __ui_template_ar {
     };
     ("Running as administrator was denied (code {0})") => {
         "تم رفض التشغيل كمسؤول (الرمز {0})"
+    };
+    ("Running downloads: {count}. They continue after the restart.") => {
+        "التنزيلات الجارية: {count}. تستمر بعد إعادة التشغيل."
     };
     ("SHA-256 digest does not match. The downloaded installer is not safe.\nExpected: {expected}\nReceived: {actual}{moved}") => {
         "ملخص SHA-256 غير متطابق. ملف المثبّت المُنزَّل غير آمن.\nالمتوقع: {expected}\nالمستلم: {actual}{moved}"
@@ -15982,6 +16134,9 @@ macro_rules! __ui_template_ar {
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} متاح. لديك الإصدار {current}."
+    };
+    ("SSDownload {version} is ready to install") => {
+        "SSDownload {version} جاهز للتثبيت"
     };
     ("Save to: {0}") => {
         "الحفظ في: {0}"
@@ -16075,6 +16230,9 @@ macro_rules! __ui_template_ar {
     };
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "أُغلق مرسِل النقل عبر المتصفح؛ يتم الاحتفاظ بـ {newly_orphaned} من أذونات الشبكة بأمان حتى يتم تأكيد طلب Chrome"
+    };
+    ("The check of the installer could not be started: {error}") => {
+        "تعذّر بدء فحص ملف التثبيت: {error}"
     };
     ("The closed browser transfer could not be paused: {error}") => {
         "تعذّر إيقاف النقل المغلق عبر المتصفح مؤقتًا: {error}"
@@ -16186,9 +16344,6 @@ macro_rules! __ui_template_ar {
     };
     ("The folder could not be opened: {e:#}") => {
         "تعذّر فتح المجلد: {e:#}"
-    };
-    ("The install path could not be determined: {error:#}{moved}") => {
-        "تعذّر تحديد مسار التثبيت: {error:#}{moved}"
     };
     ("The installation could not be started: {e:#}") => {
         "تعذّر بدء التثبيت: {e:#}"
@@ -16663,6 +16818,9 @@ macro_rules! __ui_template_es {
     (" · Playlist: {n} items") => {
         " · Lista de reproducción: {n} elementos"
     };
+    (" · Restart to update ({candidate})") => {
+        " · Reiniciar para actualizar ({candidate})"
+    };
     (" · Update available ({candidate})") => {
         " · Actualización disponible ({candidate})"
     };
@@ -16677,6 +16835,9 @@ macro_rules! __ui_template_es {
     };
     ("&Install update ({version})...") => {
         "&Instalar actualización ({version})..."
+    };
+    ("&Restart to update ({version})...") => {
+        "Reiniciar para actual&izar ({version})..."
     };
     (", 1 page could not be fetched: {0}") => {
         ", no se ha podido obtener 1 página: {0}"
@@ -16921,6 +17082,9 @@ macro_rules! __ui_template_es {
     ("Resolutions seen in the analysis: {list}") => {
         "Resoluciones detectadas en el análisis: {list}"
     };
+    ("Restart to update ({version})...") => {
+        "Reiniciar para actualizar ({version})..."
+    };
     ("Resume: {0}") => {
         "Reanudar: {0}"
     };
@@ -16929,6 +17093,9 @@ macro_rules! __ui_template_es {
     };
     ("Running as administrator was denied (code {0})") => {
         "Se denegó la ejecución como administrador (código {0})"
+    };
+    ("Running downloads: {count}. They continue after the restart.") => {
+        "Descargas en curso: {count}. Continúan después del reinicio."
     };
     ("SHA-256 digest does not match. The downloaded installer is not safe.\nExpected: {expected}\nReceived: {actual}{moved}") => {
         "La suma de comprobación SHA-256 no coincide. El instalador descargado no es seguro.\nEsperada: {expected}\nRecibida: {actual}{moved}"
@@ -16953,6 +17120,9 @@ macro_rules! __ui_template_es {
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} está disponible. Tiene la versión {current}."
+    };
+    ("SSDownload {version} is ready to install") => {
+        "SSDownload {version} listo para instalar"
     };
     ("Save to: {0}") => {
         "Guardar en: {0}"
@@ -17046,6 +17216,9 @@ macro_rules! __ui_template_es {
     };
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "El emisor de la transferencia desde el navegador se cerró; {newly_orphaned} permisos de red se conservan de forma segura hasta que se confirme la solicitud de Chrome"
+    };
+    ("The check of the installer could not be started: {error}") => {
+        "No se pudo iniciar la comprobación del instalador: {error}"
     };
     ("The closed browser transfer could not be paused: {error}") => {
         "No se pudo pausar la transferencia desde el navegador que se cerró: {error}"
@@ -17157,9 +17330,6 @@ macro_rules! __ui_template_es {
     };
     ("The folder could not be opened: {e:#}") => {
         "No se pudo abrir la carpeta: {e:#}"
-    };
-    ("The install path could not be determined: {error:#}{moved}") => {
-        "No se pudo determinar la ruta de instalación: {error:#}{moved}"
     };
     ("The installation could not be started: {e:#}") => {
         "No se pudo iniciar la instalación: {e:#}"
@@ -17634,6 +17804,9 @@ macro_rules! __ui_template_pt {
     (" · Playlist: {n} items") => {
         " · Playlist: {n} itens"
     };
+    (" · Restart to update ({candidate})") => {
+        " · Reiniciar para atualizar ({candidate})"
+    };
     (" · Update available ({candidate})") => {
         " · Atualização disponível ({candidate})"
     };
@@ -17648,6 +17821,9 @@ macro_rules! __ui_template_pt {
     };
     ("&Install update ({version})...") => {
         "&Instalar atualização ({version})..."
+    };
+    ("&Restart to update ({version})...") => {
+        "Re&iniciar para atualizar ({version})..."
     };
     (", 1 page could not be fetched: {0}") => {
         ", 1 página não pôde ser obtida: {0}"
@@ -17892,6 +18068,9 @@ macro_rules! __ui_template_pt {
     ("Resolutions seen in the analysis: {list}") => {
         "Resoluções encontradas na análise: {list}"
     };
+    ("Restart to update ({version})...") => {
+        "Reiniciar para atualizar ({version})..."
+    };
     ("Resume: {0}") => {
         "Retomar: {0}"
     };
@@ -17900,6 +18079,9 @@ macro_rules! __ui_template_pt {
     };
     ("Running as administrator was denied (code {0})") => {
         "A execução como administrador foi negada (código {0})"
+    };
+    ("Running downloads: {count}. They continue after the restart.") => {
+        "Downloads em andamento: {count}. Eles continuam após a reinicialização."
     };
     ("SHA-256 digest does not match. The downloaded installer is not safe.\nExpected: {expected}\nReceived: {actual}{moved}") => {
         "O resumo SHA-256 não corresponde. O instalador baixado não é seguro.\nEsperado: {expected}\nRecebido: {actual}{moved}"
@@ -17924,6 +18106,9 @@ macro_rules! __ui_template_pt {
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} está disponível. Você usa a versão {current}."
+    };
+    ("SSDownload {version} is ready to install") => {
+        "SSDownload {version} pronto para instalar"
     };
     ("Save to: {0}") => {
         "Salvar em: {0}"
@@ -18017,6 +18202,9 @@ macro_rules! __ui_template_pt {
     };
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "O remetente da transferência do navegador foi encerrado; {newly_orphaned} permissões de rede são mantidas com segurança até a confirmação da solicitação do Chrome"
+    };
+    ("The check of the installer could not be started: {error}") => {
+        "Não foi possível iniciar a verificação do instalador: {error}"
     };
     ("The closed browser transfer could not be paused: {error}") => {
         "Não foi possível pausar a transferência do navegador encerrada: {error}"
@@ -18128,9 +18316,6 @@ macro_rules! __ui_template_pt {
     };
     ("The folder could not be opened: {e:#}") => {
         "Não foi possível abrir a pasta: {e:#}"
-    };
-    ("The install path could not be determined: {error:#}{moved}") => {
-        "Não foi possível determinar o caminho de instalação: {error:#}{moved}"
     };
     ("The installation could not be started: {e:#}") => {
         "Não foi possível iniciar a instalação: {e:#}"
@@ -18605,6 +18790,9 @@ macro_rules! __ui_template_fr {
     (" · Playlist: {n} items") => {
         " · Liste de lecture : {n} éléments"
     };
+    (" · Restart to update ({candidate})") => {
+        " · Redémarrer pour mettre à jour ({candidate})"
+    };
     (" · Update available ({candidate})") => {
         " · Mise à jour disponible ({candidate})"
     };
@@ -18619,6 +18807,9 @@ macro_rules! __ui_template_fr {
     };
     ("&Install update ({version})...") => {
         "&Installer la mise à jour ({version})..."
+    };
+    ("&Restart to update ({version})...") => {
+        "Redémarrer pour &installer ({version})..."
     };
     (", 1 page could not be fetched: {0}") => {
         ", 1 page n'a pas pu être récupérée : {0}"
@@ -18863,6 +19054,9 @@ macro_rules! __ui_template_fr {
     ("Resolutions seen in the analysis: {list}") => {
         "Résolutions relevées lors de l'analyse : {list}"
     };
+    ("Restart to update ({version})...") => {
+        "Redémarrer pour mettre à jour ({version})..."
+    };
     ("Resume: {0}") => {
         "Reprendre : {0}"
     };
@@ -18871,6 +19065,9 @@ macro_rules! __ui_template_fr {
     };
     ("Running as administrator was denied (code {0})") => {
         "L'exécution en tant qu'administrateur a été refusée (code {0})"
+    };
+    ("Running downloads: {count}. They continue after the restart.") => {
+        "Téléchargements en cours : {count}. Ils continuent après le redémarrage."
     };
     ("SHA-256 digest does not match. The downloaded installer is not safe.\nExpected: {expected}\nReceived: {actual}{moved}") => {
         "L'empreinte SHA-256 ne correspond pas. Le programme d'installation téléchargé n'est pas sûr.\nAttendu : {expected}\nReçu : {actual}{moved}"
@@ -18895,6 +19092,9 @@ macro_rules! __ui_template_fr {
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} est disponible. Vous utilisez la version {current}."
+    };
+    ("SSDownload {version} is ready to install") => {
+        "SSDownload {version} est prêt à installer"
     };
     ("Save to: {0}") => {
         "Enregistrer dans : {0}"
@@ -18988,6 +19188,9 @@ macro_rules! __ui_template_fr {
     };
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "L'émetteur du transfert par le navigateur s'est arrêté ; {newly_orphaned} autorisations réseau sont conservées en sécurité jusqu'à la confirmation de la requête Chrome"
+    };
+    ("The check of the installer could not be started: {error}") => {
+        "La vérification du programme d'installation n'a pas pu être lancée : {error}"
     };
     ("The closed browser transfer could not be paused: {error}") => {
         "Le transfert par le navigateur fermé n'a pas pu être mis en pause : {error}"
@@ -19099,9 +19302,6 @@ macro_rules! __ui_template_fr {
     };
     ("The folder could not be opened: {e:#}") => {
         "Le dossier n'a pas pu être ouvert : {e:#}"
-    };
-    ("The install path could not be determined: {error:#}{moved}") => {
-        "Le chemin d'installation n'a pas pu être déterminé : {error:#}{moved}"
     };
     ("The installation could not be started: {e:#}") => {
         "L'installation n'a pas pu être démarrée : {e:#}"
@@ -19576,6 +19776,9 @@ macro_rules! __ui_template_de {
     (" · Playlist: {n} items") => {
         " · Playlist: {n} Einträge"
     };
+    (" · Restart to update ({candidate})") => {
+        " · Zum Aktualisieren neu starten ({candidate})"
+    };
     (" · Update available ({candidate})") => {
         " · Update verfügbar ({candidate})"
     };
@@ -19590,6 +19793,9 @@ macro_rules! __ui_template_de {
     };
     ("&Install update ({version})...") => {
         "Update i&nstallieren ({version})..."
+    };
+    ("&Restart to update ({version})...") => {
+        "Zum Aktualisieren &neu starten ({version})..."
     };
     (", 1 page could not be fetched: {0}") => {
         ", 1 Seite konnte nicht abgerufen werden: {0}"
@@ -19834,6 +20040,9 @@ macro_rules! __ui_template_de {
     ("Resolutions seen in the analysis: {list}") => {
         "In der Analyse gefundene Auflösungen: {list}"
     };
+    ("Restart to update ({version})...") => {
+        "Zum Aktualisieren neu starten ({version})..."
+    };
     ("Resume: {0}") => {
         "Fortsetzen: {0}"
     };
@@ -19842,6 +20051,9 @@ macro_rules! __ui_template_de {
     };
     ("Running as administrator was denied (code {0})") => {
         "Ausführung als Administrator wurde verweigert (Code {0})"
+    };
+    ("Running downloads: {count}. They continue after the restart.") => {
+        "Laufende Downloads: {count}. Sie werden nach dem Neustart fortgesetzt."
     };
     ("SHA-256 digest does not match. The downloaded installer is not safe.\nExpected: {expected}\nReceived: {actual}{moved}") => {
         "Die SHA-256-Prüfsumme stimmt nicht überein. Die heruntergeladene Installationsdatei ist nicht sicher.\nErwartet: {expected}\nErhalten: {actual}{moved}"
@@ -19866,6 +20078,9 @@ macro_rules! __ui_template_de {
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} ist verfügbar. Sie verwenden {current}."
+    };
+    ("SSDownload {version} is ready to install") => {
+        "SSDownload {version} ist installationsbereit"
     };
     ("Save to: {0}") => {
         "Speichern unter: {0}"
@@ -19959,6 +20174,9 @@ macro_rules! __ui_template_de {
     };
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "Der Sender der Browser-Übertragung wurde beendet; {newly_orphaned} Netzwerkerlaubnisse werden sicher aufbewahrt, bis die Chrome-Anfrage bestätigt ist"
+    };
+    ("The check of the installer could not be started: {error}") => {
+        "Die Prüfung der Setup-Datei konnte nicht gestartet werden: {error}"
     };
     ("The closed browser transfer could not be paused: {error}") => {
         "Die geschlossene Browser-Übertragung konnte nicht pausiert werden: {error}"
@@ -20070,9 +20288,6 @@ macro_rules! __ui_template_de {
     };
     ("The folder could not be opened: {e:#}") => {
         "Der Ordner konnte nicht geöffnet werden: {e:#}"
-    };
-    ("The install path could not be determined: {error:#}{moved}") => {
-        "Der Installationspfad konnte nicht ermittelt werden: {error:#}{moved}"
     };
     ("The installation could not be started: {e:#}") => {
         "Die Installation konnte nicht gestartet werden: {e:#}"
@@ -20547,6 +20762,9 @@ macro_rules! __ui_template_id {
     (" · Playlist: {n} items") => {
         " · Daftar putar: {n} item"
     };
+    (" · Restart to update ({candidate})") => {
+        " · Mulai ulang untuk memperbarui ({candidate})"
+    };
     (" · Update available ({candidate})") => {
         " · Pembaruan tersedia ({candidate})"
     };
@@ -20561,6 +20779,9 @@ macro_rules! __ui_template_id {
     };
     ("&Install update ({version})...") => {
         "Pasang pembaruan ({version}) (&I)..."
+    };
+    ("&Restart to update ({version})...") => {
+        "Mulai ulang untuk memperbarui ({version}) (&I)..."
     };
     (", 1 page could not be fetched: {0}") => {
         ", 1 halaman tidak dapat diambil: {0}"
@@ -20805,6 +21026,9 @@ macro_rules! __ui_template_id {
     ("Resolutions seen in the analysis: {list}") => {
         "Resolusi yang terlihat dalam analisis: {list}"
     };
+    ("Restart to update ({version})...") => {
+        "Mulai ulang untuk memperbarui ({version})..."
+    };
     ("Resume: {0}") => {
         "Lanjutkan: {0}"
     };
@@ -20813,6 +21037,9 @@ macro_rules! __ui_template_id {
     };
     ("Running as administrator was denied (code {0})") => {
         "Menjalankan sebagai administrator ditolak (kode {0})"
+    };
+    ("Running downloads: {count}. They continue after the restart.") => {
+        "Unduhan yang berjalan: {count}. Semuanya berlanjut setelah mulai ulang."
     };
     ("SHA-256 digest does not match. The downloaded installer is not safe.\nExpected: {expected}\nReceived: {actual}{moved}") => {
         "Digest SHA-256 tidak cocok. Penginstal yang diunduh tidak aman.\nDiharapkan: {expected}\nDiterima: {actual}{moved}"
@@ -20837,6 +21064,9 @@ macro_rules! __ui_template_id {
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} tersedia. Anda memiliki {current}."
+    };
+    ("SSDownload {version} is ready to install") => {
+        "SSDownload {version} siap dipasang"
     };
     ("Save to: {0}") => {
         "Simpan ke: {0}"
@@ -20930,6 +21160,9 @@ macro_rules! __ui_template_id {
     };
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "Pengirim transfer browser keluar; {newly_orphaned} izin jaringan disimpan dengan aman hingga permintaan Chrome dikonfirmasi"
+    };
+    ("The check of the installer could not be started: {error}") => {
+        "Pemeriksaan penginstal tidak dapat dimulai: {error}"
     };
     ("The closed browser transfer could not be paused: {error}") => {
         "Transfer browser yang ditutup tidak dapat dijeda: {error}"
@@ -21041,9 +21274,6 @@ macro_rules! __ui_template_id {
     };
     ("The folder could not be opened: {e:#}") => {
         "Folder tidak dapat dibuka: {e:#}"
-    };
-    ("The install path could not be determined: {error:#}{moved}") => {
-        "Jalur pemasangan tidak dapat ditentukan: {error:#}{moved}"
     };
     ("The installation could not be started: {e:#}") => {
         "Penginstalan tidak dapat dimulai: {e:#}"
@@ -21518,6 +21748,9 @@ macro_rules! __ui_template_ro {
     (" · Playlist: {n} items") => {
         " · Listă de redare: {n} elemente"
     };
+    (" · Restart to update ({candidate})") => {
+        " · Reporniți pentru actualizare ({candidate})"
+    };
     (" · Update available ({candidate})") => {
         " · Actualizare disponibilă ({candidate})"
     };
@@ -21532,6 +21765,9 @@ macro_rules! __ui_template_ro {
     };
     ("&Install update ({version})...") => {
         "&Instalați actualizarea ({version})..."
+    };
+    ("&Restart to update ({version})...") => {
+        "Repornire pentru actual&izare ({version})..."
     };
     (", 1 page could not be fetched: {0}") => {
         ", 1 pagină nu a putut fi preluată: {0}"
@@ -21776,6 +22012,9 @@ macro_rules! __ui_template_ro {
     ("Resolutions seen in the analysis: {list}") => {
         "Rezoluții găsite în analiză: {list}"
     };
+    ("Restart to update ({version})...") => {
+        "Repornire pentru actualizare ({version})..."
+    };
     ("Resume: {0}") => {
         "Reluați: {0}"
     };
@@ -21784,6 +22023,9 @@ macro_rules! __ui_template_ro {
     };
     ("Running as administrator was denied (code {0})") => {
         "Rularea ca administrator a fost refuzată (cod {0})"
+    };
+    ("Running downloads: {count}. They continue after the restart.") => {
+        "Descărcări în curs: {count}. Ele continuă după repornire."
     };
     ("SHA-256 digest does not match. The downloaded installer is not safe.\nExpected: {expected}\nReceived: {actual}{moved}") => {
         "Digestul SHA-256 nu corespunde. Fișierul de instalare descărcat nu este sigur.\nAșteptat: {expected}\nPrimit: {actual}{moved}"
@@ -21808,6 +22050,9 @@ macro_rules! __ui_template_ro {
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} este disponibil. Aveți {current}."
+    };
+    ("SSDownload {version} is ready to install") => {
+        "SSDownload {version} este gata de instalare"
     };
     ("Save to: {0}") => {
         "Salvați în: {0}"
@@ -21901,6 +22146,9 @@ macro_rules! __ui_template_ro {
     };
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "Expeditorul transferului din browser s-a închis; {newly_orphaned} permise de rețea sunt păstrate în siguranță până la confirmarea cererii Chrome"
+    };
+    ("The check of the installer could not be started: {error}") => {
+        "Verificarea programului de instalare nu a putut fi pornită: {error}"
     };
     ("The closed browser transfer could not be paused: {error}") => {
         "Transferul din browser închis nu a putut fi pus pe pauză: {error}"
@@ -22012,9 +22260,6 @@ macro_rules! __ui_template_ro {
     };
     ("The folder could not be opened: {e:#}") => {
         "Dosarul nu a putut fi deschis: {e:#}"
-    };
-    ("The install path could not be determined: {error:#}{moved}") => {
-        "Calea de instalare nu a putut fi determinată: {error:#}{moved}"
     };
     ("The installation could not be started: {e:#}") => {
         "Instalarea nu a putut fi pornită: {e:#}"
@@ -22489,6 +22734,9 @@ macro_rules! __ui_template_zh {
     (" · Playlist: {n} items") => {
         " · 播放列表：{n} 项"
     };
+    (" · Restart to update ({candidate})") => {
+        " · 重启以更新（{candidate}）"
+    };
     (" · Update available ({candidate})") => {
         " · 有可用更新（{candidate}）"
     };
@@ -22503,6 +22751,9 @@ macro_rules! __ui_template_zh {
     };
     ("&Install update ({version})...") => {
         "安装更新(&I)（{version}）..."
+    };
+    ("&Restart to update ({version})...") => {
+        "重启以更新(&I)（{version}）..."
     };
     (", 1 page could not be fetched: {0}") => {
         "，1 个页面无法获取：{0}"
@@ -22747,6 +22998,9 @@ macro_rules! __ui_template_zh {
     ("Resolutions seen in the analysis: {list}") => {
         "分析中出现的分辨率：{list}"
     };
+    ("Restart to update ({version})...") => {
+        "重启以更新（{version}）..."
+    };
     ("Resume: {0}") => {
         "继续：{0}"
     };
@@ -22755,6 +23009,9 @@ macro_rules! __ui_template_zh {
     };
     ("Running as administrator was denied (code {0})") => {
         "以管理员身份运行被拒绝（代码 {0}）"
+    };
+    ("Running downloads: {count}. They continue after the restart.") => {
+        "正在进行的下载：{count}。重启后会继续。"
     };
     ("SHA-256 digest does not match. The downloaded installer is not safe.\nExpected: {expected}\nReceived: {actual}{moved}") => {
         "SHA-256 摘要不匹配。下载的安装程序不安全。\n预期：{expected}\n实际：{actual}{moved}"
@@ -22779,6 +23036,9 @@ macro_rules! __ui_template_zh {
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} 已可用。当前为 {current}。"
+    };
+    ("SSDownload {version} is ready to install") => {
+        "SSDownload {version} 已准备好安装"
     };
     ("Save to: {0}") => {
         "保存到：{0}"
@@ -22872,6 +23132,9 @@ macro_rules! __ui_template_zh {
     };
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "浏览器传输发送方已退出；在 Chrome 请求确认前，{newly_orphaned} 个网络许可将被安全保留"
+    };
+    ("The check of the installer could not be started: {error}") => {
+        "无法开始校验安装程序：{error}"
     };
     ("The closed browser transfer could not be paused: {error}") => {
         "已关闭的浏览器传输无法暂停：{error}"
@@ -22983,9 +23246,6 @@ macro_rules! __ui_template_zh {
     };
     ("The folder could not be opened: {e:#}") => {
         "无法打开文件夹：{e:#}"
-    };
-    ("The install path could not be determined: {error:#}{moved}") => {
-        "无法确定安装路径：{error:#}{moved}"
     };
     ("The installation could not be started: {e:#}") => {
         "无法启动安装：{e:#}"
@@ -23460,6 +23720,9 @@ macro_rules! __ui_template_pl {
     (" · Playlist: {n} items") => {
         " · Playlista (liczba elementów: {n})"
     };
+    (" · Restart to update ({candidate})") => {
+        " · Uruchom ponownie, aby zaktualizować ({candidate})"
+    };
     (" · Update available ({candidate})") => {
         " · Dostępna aktualizacja ({candidate})"
     };
@@ -23474,6 +23737,9 @@ macro_rules! __ui_template_pl {
     };
     ("&Install update ({version})...") => {
         "&Zainstaluj aktualizację ({version})..."
+    };
+    ("&Restart to update ({version})...") => {
+        "Uruchom ponownie, aby &zaktualizować ({version})..."
     };
     (", 1 page could not be fetched: {0}") => {
         ", 1 strony nie udało się pobrać: {0}"
@@ -23718,6 +23984,9 @@ macro_rules! __ui_template_pl {
     ("Resolutions seen in the analysis: {list}") => {
         "Rozdzielczości wykryte w analizie: {list}"
     };
+    ("Restart to update ({version})...") => {
+        "Uruchom ponownie, aby zaktualizować ({version})..."
+    };
     ("Resume: {0}") => {
         "Wznów: {0}"
     };
@@ -23726,6 +23995,9 @@ macro_rules! __ui_template_pl {
     };
     ("Running as administrator was denied (code {0})") => {
         "Odmówiono uruchomienia jako administrator (kod {0})"
+    };
+    ("Running downloads: {count}. They continue after the restart.") => {
+        "Trwające pobierania: {count}. Będą kontynuowane po ponownym uruchomieniu."
     };
     ("SHA-256 digest does not match. The downloaded installer is not safe.\nExpected: {expected}\nReceived: {actual}{moved}") => {
         "Skrót SHA-256 się nie zgadza. Pobrany instalator nie jest bezpieczny.\nOczekiwano: {expected}\nOtrzymano: {actual}{moved}"
@@ -23750,6 +24022,9 @@ macro_rules! __ui_template_pl {
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "Dostępny jest SSDownload {new}. Masz {current}."
+    };
+    ("SSDownload {version} is ready to install") => {
+        "SSDownload {version} gotowy do instalacji"
     };
     ("Save to: {0}") => {
         "Miejsce zapisu: {0}"
@@ -23843,6 +24118,9 @@ macro_rules! __ui_template_pl {
     };
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "Nadawca transferu przez przeglądarkę zakończył działanie; zezwolenia sieciowe bezpiecznie zachowane do potwierdzenia żądania Chrome: {newly_orphaned}"
+    };
+    ("The check of the installer could not be started: {error}") => {
+        "Nie można rozpocząć sprawdzania instalatora: {error}"
     };
     ("The closed browser transfer could not be paused: {error}") => {
         "Nie udało się wstrzymać zamkniętego transferu przez przeglądarkę: {error}"
@@ -23954,9 +24232,6 @@ macro_rules! __ui_template_pl {
     };
     ("The folder could not be opened: {e:#}") => {
         "Nie udało się otworzyć folderu: {e:#}"
-    };
-    ("The install path could not be determined: {error:#}{moved}") => {
-        "Nie udało się ustalić ścieżki instalacji: {error:#}{moved}"
     };
     ("The installation could not be started: {e:#}") => {
         "Nie udało się rozpocząć instalacji: {e:#}"
@@ -24431,6 +24706,9 @@ macro_rules! __ui_template_uk {
     (" · Playlist: {n} items") => {
         " · Список відтворення, елементів: {n}"
     };
+    (" · Restart to update ({candidate})") => {
+        " · Перезапустіть для оновлення ({candidate})"
+    };
     (" · Update available ({candidate})") => {
         " · Доступне оновлення ({candidate})"
     };
@@ -24445,6 +24723,9 @@ macro_rules! __ui_template_uk {
     };
     ("&Install update ({version})...") => {
         "&Встановити оновлення ({version})..."
+    };
+    ("&Restart to update ({version})...") => {
+        "Перезапустити для оно&влення ({version})..."
     };
     (", 1 page could not be fetched: {0}") => {
         ", не вдалося отримати 1 сторінку: {0}"
@@ -24689,6 +24970,9 @@ macro_rules! __ui_template_uk {
     ("Resolutions seen in the analysis: {list}") => {
         "Варіанти роздільної здатності, виявлені під час аналізу: {list}"
     };
+    ("Restart to update ({version})...") => {
+        "Перезапустити для оновлення ({version})..."
+    };
     ("Resume: {0}") => {
         "Відновити: {0}"
     };
@@ -24697,6 +24981,9 @@ macro_rules! __ui_template_uk {
     };
     ("Running as administrator was denied (code {0})") => {
         "У запуску від імені адміністратора відмовлено (код {0})"
+    };
+    ("Running downloads: {count}. They continue after the restart.") => {
+        "Активні завантаження: {count}. Вони продовжаться після перезапуску."
     };
     ("SHA-256 digest does not match. The downloaded installer is not safe.\nExpected: {expected}\nReceived: {actual}{moved}") => {
         "Хеш SHA-256 не збігається. Завантажений інсталятор не є безпечним.\nОчікувалося: {expected}\nОтримано: {actual}{moved}"
@@ -24721,6 +25008,9 @@ macro_rules! __ui_template_uk {
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "Доступна версія SSDownload {new}. У вас встановлено версію {current}."
+    };
+    ("SSDownload {version} is ready to install") => {
+        "SSDownload {version} можна встановити"
     };
     ("Save to: {0}") => {
         "Зберегти до: {0}"
@@ -24814,6 +25104,9 @@ macro_rules! __ui_template_uk {
     };
     ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
         "Відправник передачі через браузер завершив роботу; мережеві дозволи, які безпечно утримуються, доки запит Chrome не буде підтверджено: {newly_orphaned}"
+    };
+    ("The check of the installer could not be started: {error}") => {
+        "Не вдалося розпочати перевірку інсталятора: {error}"
     };
     ("The closed browser transfer could not be paused: {error}") => {
         "Не вдалося призупинити закриту передачу через браузер: {error}"
@@ -24925,9 +25218,6 @@ macro_rules! __ui_template_uk {
     };
     ("The folder could not be opened: {e:#}") => {
         "Не вдалося відкрити папку: {e:#}"
-    };
-    ("The install path could not be determined: {error:#}{moved}") => {
-        "Не вдалося визначити шлях встановлення: {error:#}{moved}"
     };
     ("The installation could not be started: {e:#}") => {
         "Не вдалося почати встановлення: {e:#}"

@@ -11,7 +11,7 @@ use super::{
     media_kind, mp4_and_ogg_analysis, on_private_desktop, progress_kind, pump_messages,
     queues_kind, rename_kind, rules_kind, sample_job, settings_kind, speed_kind, sync_kind, tick,
     tools_kind, with_common_controls_6, with_dialog, with_seeded_dialog, with_themed_dialog,
-    wizard_kind, HiddenDialog,
+    wizard_kind, wizard_tools_kind, HiddenDialog,
 };
 use crate::model::CompletionCountdown;
 use std::cell::RefCell;
@@ -250,7 +250,7 @@ unsafe fn nameless_fields(dialog: &HiddenDialog) -> Vec<i32> {
 /// A dialog's title and what opens it.
 pub(super) type Opened = (&'static str, fn() -> DialogKind);
 
-pub(super) fn every_dialog() -> [Opened; 16] {
+pub(super) fn every_dialog() -> [Opened; 17] {
     let simple = || settings_kind(UiMode::Simple);
     let advanced = || settings_kind(UiMode::Advanced);
     let playlist = || DialogKind::Progress(ProgressFields::new(vec!["a".into(), "b".into()]));
@@ -260,6 +260,7 @@ pub(super) fn every_dialog() -> [Opened; 16] {
         ("Settings, basic", simple),
         ("Settings, advanced", advanced),
         ("Setup", wizard),
+        ("Setup, media tools", wizard_tools_kind),
         ("Media tools", tools_kind),
         ("Queue manager", queues_kind),
         ("Folder rules", rules_kind),
@@ -1075,7 +1076,7 @@ fn lines_without_a_link_are_named_before_the_rest_is_added() {
 }
 
 /// The face name and the weight of a font.
-unsafe fn face_of(font: HFONT) -> (String, i32) {
+pub(super) unsafe fn face_of(font: HFONT) -> (String, i32) {
     let mut face: LOGFONTW = zeroed();
     GetObjectW(
         font as HGDIOBJ,

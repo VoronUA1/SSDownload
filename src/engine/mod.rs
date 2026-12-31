@@ -64,6 +64,8 @@ struct EngineInner {
     network: NetworkGovernor,
     actor: Mutex<Option<JoinHandle<()>>>,
     closed: AtomicBool,
+    /// When Windows was last asked to shut the computer down.
+    shutdown_asked: Arc<Mutex<Option<Instant>>>,
 }
 
 /// Commands and worker events that can wait for the actor.
@@ -419,6 +421,8 @@ fn process_started_at(handle: HANDLE) -> Result<u64> {
 struct Actor {
     paths: AppPaths,
     network: NetworkGovernor,
+    /// When Windows was last asked to shut the computer down, shared with the handle.
+    shutdown_asked: Arc<Mutex<Option<Instant>>>,
     store: Store,
     jobs: BTreeMap<String, Job>,
     settings: Settings,
@@ -660,6 +664,8 @@ impl Engine {
         let actor_sender = sender.clone();
         let actor_snapshot = snapshot.clone();
         let actor_network = network.clone();
+        let shutdown_asked = Arc::default();
+        let actor_shutdown_asked = Arc::clone(&shutdown_asked);
         let handle = thread::Builder::new()
             .name("ssdownload-engine".into())
             .spawn(move || {
@@ -670,6 +676,7 @@ impl Engine {
                     jobs: job_map,
                     settings,
                     snapshot: actor_snapshot,
+                    shutdown_asked: actor_shutdown_asked,
                     sender: actor_sender,
                     receiver,
                     active: HashMap::new(),
@@ -717,6 +724,7 @@ impl Engine {
                 network,
                 actor: Mutex::new(Some(handle)),
                 closed: AtomicBool::new(false),
+                shutdown_asked,
             }),
         })
     }
@@ -735,6 +743,16 @@ impl Engine {
 
     pub(crate) fn network_governor(&self) -> NetworkGovernor {
         self.inner.network.clone()
+    }
+
+    /// Whether a completion action has just asked Windows to shut the computer down. It counts for
+    /// a minute, by when Windows has begun or something has called it off.
+    pub(crate) fn computer_shuts_down(&self) -> bool {
+        self.inner
+            .shutdown_asked
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some_and(|asked| asked.elapsed() < Duration::from_secs(60))
     }
 
     pub fn add(&self, request: AddRequest) -> Result<Vec<String>> {
@@ -3665,6 +3683,10 @@ impl Actor {
             CompletionAction::ShutdownComputer { .. } => {
                 self.shutdown_when_done = ShutdownWhenDone::default();
                 shut_down_computer().map(|()| {
+                    *self
+                        .shutdown_asked
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
                     crate::i18n::ui(
                         "Bilgisayarı kapatma isteği Windows'a gönderildi.",
                         "The shutdown request was sent to Windows.",
