@@ -725,9 +725,12 @@ impl GovernedEasy {
 
     /// The error a failed transfer reports instead of libcurl's "could not connect": the timeout
     /// when the connect ran out of time in the pre-connect callback, and a failed proxy handshake
-    /// when a proxy answered the `CONNECT` request with anything but success.
+    /// when a proxy answered the `CONNECT` request with anything but success. With
+    /// `fail_on_error`, libcurl calls that an HTTP error although no server has answered.
     pub(crate) fn reported_error(&self, error: curl::Error) -> curl::Error {
-        if !error.is_couldnt_connect() {
+        let unanswered = error.is_http_returned_error()
+            && self.easy().response_code().is_ok_and(|status| status == 0);
+        if !error.is_couldnt_connect() && !unanswered {
             return error;
         }
         if self

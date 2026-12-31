@@ -2155,6 +2155,7 @@ fn download_attempt(
                 "The tool download could not be written to disk",
             ));
         }
+        let error = easy.reported_error(error);
         if !error.is_http_returned_error() {
             return Err(error).with_context(|| {
                 crate::i18n::ui_format!(
@@ -4555,6 +4556,56 @@ pub(crate) mod tests {
             format!("{error:#}"),
             "a failure that is no refused secure connection is shown as it is"
         );
+    }
+
+    #[test]
+    fn a_proxy_that_refuses_the_rest_of_a_download_is_named_and_asked_again() {
+        let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = proxy.local_addr().unwrap().to_string();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = proxy.accept().unwrap();
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while !request.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap() == 1 {
+                request.push(byte[0]);
+            }
+            stream
+                .write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n")
+                .unwrap();
+        });
+        let folder =
+            std::env::temp_dir().join(format!("ssdownload-tools-proxy-{}", Uuid::new_v4()));
+        fs::create_dir(&folder).unwrap();
+        let file = folder.join("tool.zip");
+        fs::write(&file, b"the first part").unwrap();
+        let asset = GithubAsset {
+            name: "tool.zip".into(),
+            size: 1000,
+            browser_download_url: "https://download.example/tool.zip".into(),
+            digest: None,
+        };
+        crate::proxy::tests::SYSTEM_ENTRY.set(Some((address, String::new())));
+        crate::proxy::configure(&Default::default()).unwrap();
+        let error = download_attempt(
+            &asset,
+            &file,
+            "",
+            "Tool",
+            &TransferControl::default(),
+            &NetworkGovernor::new(4),
+            &mut |_| {},
+        )
+        .expect_err("the proxy refuses the tunnel");
+        crate::proxy::tests::SYSTEM_ENTRY.take();
+        let text = format!("{error:#}");
+        assert!(text.contains("proxy") && text.contains("503"), "{text}");
+        server.join().unwrap();
+        let transport = error
+            .downcast_ref::<curl::Error>()
+            .expect("an error the download tries again after");
+        assert_eq!(transport.code(), crate::transfer::CURLE_PROXY, "{text}");
+        assert_eq!(fs::read(&file).unwrap(), b"the first part");
+        fs::remove_dir_all(folder).ok();
     }
 
     fn english_without_names(text: &str, own: &[&str]) -> String {
