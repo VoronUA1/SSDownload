@@ -283,4 +283,5 @@ test("before the app reports a language the browser's own decides, by its primar
   assert.deepEqual(languageFor("id-ID"), ["id", "ltr"]);
   assert.deepEqual(languageFor("ro-RO"), ["ro", "ltr"]);
   assert.deepEqual(languageFor("pl-PL"), ["pl", "ltr"]);
+  assert.deepEqual(languageFor("uk-UA"), ["uk", "ltr"]);
 });

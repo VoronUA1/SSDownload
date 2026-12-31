@@ -5,7 +5,7 @@ use super::*;
 /// What the browser extension calls a video, a player or an embed that has no title, in each
 /// language it speaks. It sends one of them, with the player's number after it, as the file
 /// name; it names nothing.
-const EXTENSION_PLACEHOLDERS: [&str; 19] = [
+const EXTENSION_PLACEHOLDERS: [&str; 21] = [
     "Video",
     "Vídeo",
     "Vidéo",
@@ -25,6 +25,8 @@ const EXTENSION_PLACEHOLDERS: [&str; 19] = [
     "嵌入式播放器",
     "Wideo",
     "Osadzony odtwarzacz",
+    "Відео",
+    "Вбудований плеєр",
 ];
 
 /// The name the picker's field starts from: the name the request carries, or the analysed
