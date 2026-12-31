@@ -1630,6 +1630,15 @@ mod tests {
     }
 
     #[test]
+    fn the_container_and_format_of_a_call_reach_the_download_as_they_are_named() {
+        let call = ["--add", "https://video.example/watch", "--format", "313"];
+        let mp4 = added(&[call.as_slice(), &["--container", "mp4"]].concat());
+        assert_eq!(mp4.container.as_deref(), Some("mp4"));
+        assert_eq!(mp4.format_id.as_deref(), Some("313"));
+        assert_eq!(added(&call).container, None);
+    }
+
+    #[test]
     fn several_addresses_share_the_options_of_the_call() {
         let requests = add_requests(&argv(&[
             "--add",

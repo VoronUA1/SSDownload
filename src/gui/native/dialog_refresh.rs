@@ -599,8 +599,9 @@ pub(super) unsafe fn refresh_media(dlg: &DialogUi, f: &mut MediaFields, snapshot
             if shown {
                 paint_again(dlg.hwnd);
             }
-            if f.auto_queue {
-                // "Bir daha sorma": the remembered choice goes straight to the queue.
+            // "Bir daha sorma": the remembered choice goes straight to the queue, unless this
+            // video cannot be saved in its container.
+            if f.auto_queue && !f.mkv_for_mp4 {
                 PostMessageW(dlg.hwnd, WM_COMMAND, M_QUEUE as usize, 0);
             }
         }
@@ -753,7 +754,8 @@ pub(super) fn media_renew_jobs(snapshot: &AppSnapshot) -> Vec<(String, String)> 
         .collect()
 }
 
-pub(super) fn media_format_label(format: &MediaFormat) -> String {
+/// The quality list's text of `format`; `mkv_only` when MP4 cannot hold a download of it.
+pub(super) fn media_format_label(format: &MediaFormat, mkv_only: bool) -> String {
     let dimensions = match (format.width, format.height) {
         (Some(width), Some(height)) => format!("{width}×{height}"),
         (_, Some(height)) => format!("{height}p"),
@@ -779,9 +781,14 @@ pub(super) fn media_format_label(format: &MediaFormat) -> String {
         .filesize
         .map(|value| format!(" · {}", size_text(value, format.size_estimated)))
         .unwrap_or_default();
+    let container = if mkv_only {
+        crate::i18n::ui(" · yalnız MKV", " · MKV only")
+    } else {
+        ""
+    };
     format!(
-        "{} - {} · {}{}{}{}{}",
-        format.id, dimensions, format.extension, fps, codec, range, size
+        "{} - {} · {}{}{}{}{}{}",
+        format.id, dimensions, format.extension, container, fps, codec, range, size
     )
 }
 
@@ -826,6 +833,86 @@ pub(super) fn selected_media_size(
     Some((total, estimated))
 }
 
+fn choose_quality(request: &mut AddRequest, format: Option<&MediaFormat>) {
+    request.video_format_id = format.map(|format| format.id.clone());
+    request.exact_height = format.and_then(|format| format.height);
+    request.max_height = request.exact_height;
+}
+
+/// A playlist takes the height bound and the audio language for every item; item-specific format
+/// and track ids do not apply across items.
+fn drop_item_choices(request: &mut AddRequest) {
+    request.playlist = true;
+    request.video_format_id = None;
+    request.exact_height = None;
+    request.audio_format_id = None;
+    request.audio_tracks.clear();
+    request.external_subtitles.clear();
+}
+
+/// Shows the container the selected streams go into: MKV where MP4 is chosen and cannot hold
+/// them, and MP4 again once it can. The file name's extension follows, and the size line says
+/// why MKV took the place of MP4.
+pub(super) unsafe fn fit_media_output(f: &mut MediaFields) {
+    let shown = f
+        .kind_values
+        .get(combo_index(f.kind).max(0) as usize)
+        .and_then(|(_, container)| container.clone());
+    let mp4_chosen = match shown.as_deref() {
+        Some("mkv") => f.mkv_for_mp4,
+        container => container == Some("mp4"),
+    };
+    let replaced = f.mkv_for_mp4;
+    f.mkv_for_mp4 = mp4_chosen && {
+        let mut request = chosen_streams(f, DownloadKind::Video, Some("mp4".into()));
+        if check(f.playlist) || !text(f.playlist_items).trim().is_empty() {
+            drop_item_choices(&mut request);
+        }
+        crate::media::needs_mkv(&request, &f.info)
+    };
+    let container = match shown.as_deref() {
+        _ if f.mkv_for_mp4 => Some("mkv"),
+        _ if mp4_chosen => Some("mp4"),
+        container => container,
+    };
+    if container != shown.as_deref() {
+        let index = f
+            .kind_values
+            .iter()
+            .position(|(_, value)| value.as_deref() == container);
+        if let Some(index) = index {
+            combo_select(f.kind, index as i32);
+        }
+    }
+    if let Some(container) = container {
+        let name = text(f.name);
+        let renamed = f
+            .kind_values
+            .iter()
+            .filter_map(|(_, other)| other.as_deref())
+            .filter(|other| *other != container)
+            .find_map(|other| {
+                let stem = name.len().checked_sub(other.len() + 1)?;
+                name.get(stem..)?
+                    .eq_ignore_ascii_case(&format!(".{other}"))
+                    .then(|| format!("{}.{container}", &name[..stem]))
+            });
+        if let Some(renamed) = renamed {
+            set_text(f.name, &renamed);
+        }
+    }
+    refresh_media_size(f);
+    if f.mkv_for_mp4 && !replaced {
+        // The size line never has the focus, so a screen reader has to be told of it.
+        NotifyWinEvent(
+            EVENT_SYSTEM_ALERT,
+            f.size,
+            OBJID_CLIENT,
+            CHILDID_SELF as i32,
+        );
+    }
+}
+
 /// `f.base` with the output kind, the quality and the audio tracks chosen in the picker.
 unsafe fn chosen_streams(
     f: &MediaFields,
@@ -847,9 +934,7 @@ unsafe fn chosen_streams(
             .video_formats
             .get(combo_index(f.format).max(0) as usize)
             .and_then(|format| format.as_ref());
-        request.video_format_id = selected_format.map(|format| format.id.clone());
-        request.exact_height = selected_format.and_then(|format| format.height);
-        request.max_height = request.exact_height;
+        choose_quality(&mut request, selected_format);
         request.container = container;
     }
     let mut audio: Vec<AudioSelection> = selected_list_indexes(f.audio_tracks)
@@ -887,10 +972,15 @@ pub(super) unsafe fn refresh_media_size(f: &MediaFields) {
     let size = total
         .map(|(bytes, estimated)| size_text(bytes, estimated))
         .unwrap_or_else(|| crate::i18n::ui("bilinmiyor", "unknown").into());
-    set_text(
-        f.size,
-        &crate::i18n::ui_format!("Toplam boyut: {size}", "Total size: {size}", size = size),
-    );
+    let mut line =
+        crate::i18n::ui_format!("Toplam boyut: {size}", "Total size: {size}", size = size);
+    if f.mkv_for_mp4 {
+        line.push_str(crate::i18n::ui(
+            " · MKV olarak kaydedilir: MP4 bu seçimi tutamaz",
+            " · Saved as MKV: MP4 cannot hold this selection",
+        ));
+    }
+    set_text(f.size, &line);
 }
 
 pub(super) unsafe fn refresh_external_subtitle_list(f: &MediaFields) {
@@ -1121,8 +1211,16 @@ pub(super) unsafe fn populate_media(
                 .unwrap_or(std::cmp::Ordering::Equal)
         })
     });
+    let mut row = AddRequest {
+        url: f.base.url.clone(),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        ..AddRequest::default()
+    };
     for format in formats {
-        combo_add(f.format, &media_format_label(&format));
+        choose_quality(&mut row, Some(&format));
+        let mkv_only = crate::media::needs_mkv(&row, info);
+        combo_add(f.format, &media_format_label(&format, mkv_only));
         f.video_formats.push(Some(format));
     }
     // A remembered height never preselects a quality the chosen container cannot hold.
@@ -1216,7 +1314,7 @@ pub(super) unsafe fn populate_media(
         }
         f.audio_values.push(selection);
     }
-    refresh_media_size(f);
+    fit_media_output(f);
 
     SendMessageW(f.subtitles, LB_RESETCONTENT, 0, 0);
     f.subtitle_values = if info.subtitle_tracks.is_empty() {
@@ -1403,13 +1501,7 @@ pub(super) unsafe fn media_request(
         request.playlist_items = Some(items);
     }
     if request.playlist {
-        // A playlist takes the height bound and the audio language for every item;
-        // item-specific format and track ids do not apply across items.
-        request.video_format_id = None;
-        request.exact_height = None;
-        request.audio_format_id = None;
-        request.audio_tracks.clear();
-        request.external_subtitles.clear();
+        drop_item_choices(&mut request);
     }
     request.request_id = Some(
         f.base
@@ -1461,7 +1553,11 @@ pub(super) unsafe fn keep_media_choice(
             && request.external_subtitles.is_empty(),
     );
     let mut settings = app.snapshot().settings;
-    settings.last_video_container = request.container.clone().unwrap_or_else(|| "mp4".into());
+    // MKV that took the place of MP4 for this one video is not a choice for the next one.
+    settings.last_video_container = match &request.container {
+        Some(container) if !f.mkv_for_mp4 => container.clone(),
+        _ => "mp4".into(),
+    };
     settings.last_video_height = f
         .video_formats
         .get(combo_index(f.format).max(0) as usize)

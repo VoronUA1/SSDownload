@@ -527,6 +527,27 @@ pub(super) fn validate_container_selection(request: &AddRequest, info: &MediaInf
     Ok(())
 }
 
+/// Whether MP4, which `request` asks for, cannot take the streams it selects from `info` without
+/// re-encoding while MKV can.
+pub(crate) fn needs_mkv(request: &AddRequest, info: &MediaInfo) -> bool {
+    let selectable = |request: &AddRequest| {
+        format_selector(request, info)
+            .and_then(|_| validate_container_selection(request, info))
+            .is_ok()
+    };
+    request.kind == DownloadKind::Video
+        && request.container.as_deref() == Some("mp4")
+        && !info.formats.is_empty()
+        && !selectable(request)
+        && selectable(&AddRequest {
+            container: Some("mkv".into()),
+            ..request.clone()
+        })
+}
+
+/// The codecs MP4 is given: the ones common players open in it. FFmpeg also writes VP9 and Opus
+/// into MP4, but QuickTime and Apple devices do not play such a file and Windows needs a recent
+/// update for its Opus, so these go into MKV.
 const MP4_VIDEO_CODECS: &[&str] = &[
     "avc", "h264", "hevc", "h265", "hev1", "hvc1", "dvh1", "dvhe", "av01", "av1", "mpeg4", "mp4v",
 ];

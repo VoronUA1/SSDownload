@@ -282,6 +282,15 @@ function notSubtitleFile(url) {
 function mediaSource(media) {
   return media.currentSrc || media.src || "";
 }
+// The address behind a player's blob source as the player itself names it, by blob (see page-observer.js).
+const playerSources = new Map();
+function notePlayerSource(blob, url) {
+  if (playerSources.get(blob) === url) return;
+  playerSources.delete(blob);
+  playerSources.set(blob, url);
+  while (playerSources.size > 100) playerSources.delete(playerSources.keys().next().value);
+  scheduleScan();
+}
 // The page can post an address itself, so one counts only when the browser requested it for this
 // document. The timeline has the address a request started from, also one a service worker
 // answered; the worker's network record has the one a redirect ended at. Neither has the address a
@@ -415,6 +424,7 @@ function players(found = queryMediaRoots("video, audio")) {
     // but not shown, which checkVisibility() without options does not see.
     const concealed=media.checkVisibility?.()!==false && media.checkVisibility?.({visibilityProperty:true})===false;
     return {id:identity.id, element:identity.element, urls:[current, ...[...media.querySelectorAll("source[src]")].map(s=>s.src)].map(absoluteUrl).filter(Boolean),
+      source:playerSources.get(current) || "",
       title:elementTitle || pageTitle(), explicitTitle:!!elementTitle, titleSource:elementTitle?"element":"page",
       poster:media.poster || "", active:media.paused === false, played:media.currentTime>0 || media.readyState>=2,
       visible:!rect || (tileFits(media, rect) && media.checkVisibility?.()!==false), concealed,
@@ -1404,6 +1414,11 @@ if (typeof window !== "undefined") {
     if(data.channel==="ssdownload-observed-subtitle") {
       if(typeof data.url!=="string" || data.url.length>16384 || !/^https?:/.test(data.url)) return;
       observeSubtitle(data.url).catch(() => {});
+      return;
+    }
+    if(data.channel==="ssdownload-observed-player") {
+      if(typeof data.blob==="string" && data.blob.length<=2048 && data.blob.startsWith("blob:")
+        && typeof data.url==="string" && data.url.length<=16384 && /^https?:/.test(data.url)) notePlayerSource(data.blob,data.url);
       return;
     }
     if(data.channel!=="ssdownload-observed-manifest" || typeof data.url!=="string" || data.url.length>16384 || !/^https?:/.test(data.url)) return;

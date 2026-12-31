@@ -2663,6 +2663,7 @@ fn blank_picker() -> super::DialogKind {
         name: null_mut(),
         kind: null_mut(),
         kind_values: Vec::new(),
+        mkv_for_mp4: false,
         format: null_mut(),
         audio: null_mut(),
         audio_tracks: null_mut(),
@@ -4278,6 +4279,7 @@ fn media_kind() -> super::DialogKind {
         name: null_mut(),
         kind: null_mut(),
         kind_values: Vec::new(),
+        mkv_for_mp4: false,
         format: null_mut(),
         audio: null_mut(),
         audio_tracks: null_mut(),
@@ -6616,6 +6618,7 @@ fn the_error_line_of_every_dialog_has_its_own_space() {
             name: null_mut(),
             kind: null_mut(),
             kind_values: Vec::new(),
+            mkv_for_mp4: false,
             format: null_mut(),
             audio: null_mut(),
             audio_tracks: null_mut(),
@@ -10956,6 +10959,20 @@ mod text_fit {
         }
     }
 
+    /// The picker with a quality selected that is saved as MKV because MP4 cannot hold it.
+    fn mkv_for_mp4(dialog: &HiddenDialog) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::WM_COMMAND;
+        loaded_and_advanced(dialog);
+        unsafe {
+            if let native::DialogKind::Media(f) = &mut (*dialog.raw).kind {
+                let analysis = crate::media::mixed_codec_analysis();
+                native::populate_media(dialog.hwnd, f, &analysis, "");
+                native::combo_select(f.format, 1);
+            }
+            SendMessageW(dialog.hwnd, WM_COMMAND, native::M_FORMAT as usize, 0);
+        }
+    }
+
     /// The job view with `action` on its first button and the report button shown.
     fn job_view_with(dialog: &HiddenDialog, action: &'static str) {
         unsafe {
@@ -11093,6 +11110,13 @@ mod text_fit {
                 media_width,
                 media_open,
                 loaded_and_advanced,
+            ),
+            case(
+                "media picker, saved as MKV",
+                media_kind,
+                media_width,
+                media_open,
+                mkv_for_mp4,
             ),
             case(
                 "media picker, failed analysis",

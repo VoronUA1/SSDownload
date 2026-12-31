@@ -589,18 +589,21 @@ function videoRecords(tabId) {
       if (!player.urls.length && !player.active && !player.played) continue;
       if (player.visible === false && !player.active && !player.played) continue;
       const direct = directByPlayer.get(player);
-      const currentMatches=direct.filter(item=>descendants(item).has(player.urls[0]));
-      // Inference stays inside one document/frame and only when one blob player and one root remain.
-      const inferred = !direct.length && eligible.length === 1 && eligible[0]===player && manifests.length === 1;
-      let choices=inferred?manifests:currentMatches.length===1?currentMatches:direct.length===1?direct:[];
-      const ambiguousChoices=choices.length?[]:((eligible.length===1 && eligible[0]===player && manifests.length>1)?manifests:direct.length>1?direct:[]);
-      for (const candidate of [...choices,...ambiguousChoices]) for (const u of descendants(candidate)) used.add(`${frame.frameId}\n${u}`);
-      player.urls.forEach(u => used.add(`${frame.frameId}\n${u}`));
-      const ad = suspectedAd(player);
       // General preview rule: an endless, silent player that started without the user asking is a
       // preview or an ad on any site (home-page hovers, carousels, suggestion tiles). Its page
       // address is not content, so it never becomes a candidate of its own.
       const preview = player.loop && player.muted && !player.userActivated;
+      const currentMatches=direct.filter(item=>descendants(item).has(player.urls[0]));
+      // What the player itself names as its source counts only as a source the browser requested for this
+      // document, and lends no other player anything.
+      const named=direct.length || preview || !player.source ? [] : roots.filter(item=>item.downloadable && inFrameDocument(item) && descendants(item).has(withoutHash(player.source)));
+      // Inference stays inside one document/frame and only when one blob player and one root remain.
+      const inferred = !direct.length && !named.length && eligible.length === 1 && eligible[0]===player && manifests.length === 1;
+      let choices=named.length===1?named:inferred?manifests:currentMatches.length===1?currentMatches:direct.length===1?direct:[];
+      const ambiguousChoices=choices.length?[]:((eligible.length===1 && eligible[0]===player && manifests.length>1)?manifests:direct.length>1?direct:[]);
+      for (const candidate of [...choices,...ambiguousChoices]) for (const u of descendants(candidate)) used.add(`${frame.frameId}\n${u}`);
+      player.urls.forEach(u => used.add(`${frame.frameId}\n${u}`));
+      const ad = suspectedAd(player);
       const frameTitle=frame.pageTitle || "";
       const descriptiveFrameTitle=descriptiveTitle(frameTitle,frameHost,frame.siteNames);
       const descriptiveTabTitle=descriptiveTitle(frame.tabTitle,topHost,top?.siteNames);
@@ -912,6 +915,7 @@ function record(tabId, item) {
     ...item,
     // Not kept from the earlier find: a document that names the file as well loads it itself.
     navigation: item.navigation || null,
+    unanswered: item.unanswered === true,
     source:previous?.source==="network" ? "network" : item.source,
     generation: previous?.generation || crypto.randomUUID(),
     firstSeen: previous ? previous.firstSeen : Date.now(),
@@ -924,6 +928,20 @@ function record(tabId, item) {
   if (!previous) scheduleMenuRefresh();
   linkManifest(tabId, item, values);
   saveSession();
+}
+
+// Firefox can tell the worker of an answer after the page has named its address. What was listed by the
+// address alone (`unanswered`) is judged again by the answer, which may be no media at all.
+function judgeUnanswered(tabId, context) {
+  const values = mediaByTab.get(tabId);
+  for (const [key, item] of values || []) {
+    if (!item.unanswered || item.frameId !== context.frameId || item.requestContext?.requestId !== context.requestId) continue;
+    if (!hasNoContent(context.status) && classify(item.url, context.contentType)?.kind === item.kind) continue;
+    values.delete(key);
+    manifestLinks.delete(manifestKey(tabId, item)); manifestTasks.delete(manifestKey(tabId, item));
+    scheduleMenuRefresh();
+    saveSession();
+  }
 }
 
 function relationRoles(tabId,item,roles=new Map(),seen=new Set()) {
@@ -1005,7 +1023,7 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
   let requestContext=requestContexts.get(`${details.tabId}\n${details.requestId}`);
   if(!requestContext && !["main_frame","sub_frame"].includes(details.type)) requestContext=rememberUnavailableContext(details);
   const mime = contentType(details.responseHeaders);
-  if(requestContext && requestContext.url===details.url) { requestContext.status=details.statusCode; requestContext.contentType=[401,403].includes(details.statusCode)?"":mime; requestContext.role=relatedRole(details.tabId,details.frameId,details.url)||requestContext.role; }
+  if(requestContext && requestContext.url===details.url) { requestContext.status=details.statusCode; requestContext.contentType=[401,403].includes(details.statusCode)?"":mime; requestContext.role=relatedRole(details.tabId,details.frameId,details.url)||requestContext.role; judgeUnanswered(details.tabId,requestContext); }
   const sizeHeader=(details.responseHeaders||[]).find(header=>header.name.toLowerCase()==="content-length");
   const size=Number(sizeHeader?.value);
   if (technicalResource(details.url, mime) || ["init","segment"].includes(relatedRole(details.tabId,details.frameId,details.url))) return;
@@ -2117,11 +2135,12 @@ async function handleContentMessage(message, sender) {
       const signals=Array.isArray(p.adSignals)?[...new Set(p.adSignals.filter(value=>allowedAdSignals.has(value)))]:Array.from({length:Math.min(3,Number(p.adSignals)||0)},(_,index)=>`legacy-${index}`);
       const duration=Number(p.duration);
       return {id,element:String(p.element || id).slice(0,100),title:String(p.title || sender.tab.title || t("videoTitleFallback")).slice(0,180),
-        urls:(p.urls || []).filter(u => typeof u === "string" && u.length <= 16384 && (u.startsWith("blob:") || !!safeUrl(u))).slice(0,20), poster:safeUrl(p.poster)?.href || null,
+        source:safeUrl(p.source)?.href || "", urls:(p.urls || []).filter(u => typeof u === "string" && u.length <= 16384 && (u.startsWith("blob:") || !!safeUrl(u))).slice(0,20), poster:safeUrl(p.poster)?.href || null,
         explicitTitle:p.explicitTitle === true, titleSource:p.titleSource==="element"?"element":"page", visible:p.visible!==false, concealed:p.concealed===true, played:p.played===true,
         active:p.active === true, adSignals:signals.slice(0,6),tracks,duration:Number.isFinite(duration)&&duration>=0&&duration<=604800?duration:null,
         loop:p.loop === true, muted:p.muted === true, userActivated:p.userActivated === true};
     });
+    if (JSON.stringify(players).length > 32768) for (const p of players) p.source = "";
     while (players.length && JSON.stringify(players).length > 32768) players.pop();
     const otherDocument = previous && (previous.documentId !== documentId || (!documentId && previous.url !== frameUrl));
     // The same document at another address goes on with the film it plays unless a player changed as well.
@@ -2238,6 +2257,7 @@ async function handleContentMessage(message, sender) {
       const classification = read || classify(sourceUrl, effectiveType) || (source.kind === "file" && safeUrl(sourceUrl) ? {kind:"file",label:t("kindFile")} : null);
       if (classification) {
         if(!playerOwnsSource && !observed.requestContext && source.kind!=="file") continue;
+        const known=mediaByTab.get(tabId)?.get(sourceKey({...sourceIdentity,kind:classification.kind,url:sourceUrl}));
         record(tabId, {
           url: sourceUrl,
           kind: classification.kind,
@@ -2248,6 +2268,7 @@ async function handleContentMessage(message, sender) {
           ...sourceIdentity,
           pageUrl,
           ...observed,
+          unanswered:!playerOwnsSource && !effectiveType && !!observed.requestContext && observed.networkStatus===undefined && (!known || known.unanswered===true),
           downloadable: true,
           drmHint: false
         });

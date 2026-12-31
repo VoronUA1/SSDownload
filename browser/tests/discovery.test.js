@@ -208,6 +208,108 @@ test("an advertisement in the film's player under the film's title lends it no p
   assert.deepEqual(await back(false), [[PAGE, "Film A"]], "the film goes on without a request");
 });
 
+// ---- a page with several players
+
+// A player as content.js reports it; `source` is the address video.js names for the element's blob.
+const clip = (id, fields = {}) => player({ id, element: id, title: `Clip ${id}`, urls: [`blob:https://site.example/${id}`], active: false, played: true, ...fields });
+const named = (id, fields) => clip(id, { source: listOf(id), ...fields });
+// Opens a page, reports `players` before and after the browser requests the playlists of `requested`, and
+// resolves to what the tile of the player `asked` hands over.
+async function askedFor(asked, players, requested, options) {
+  const h = await openBrowser(options);
+  await h.scan({ players });
+  for (const name of requested) await h.network({ url: listOf(name), mime: HLS });
+  await h.advance(500);
+  await h.scan({ players });
+  const { error } = await h.tile(asked);
+  return error ?? h.handoffs().at(-1)?.url;
+}
+
+for (const firefox of [false, true]) test(`every player of a page that loads all its playlists at once gets its own in ${firefox ? "Firefox" : "Chrome"}`, async () => {
+  // All are requested around one click, in no order that tells which one plays.
+  const ids = ["a", "b", "c", "d", "e"], players = ids.map(id => named(id, { active: id === "b" }));
+  for (const id of ids) assert.equal(await askedFor(id, players, ["c", "b", "a", "e", "d", "next"], { firefox }), listOf(id));
+});
+
+test("a player that names no source is offered as its page, however clear the requests look", async () => {
+  // One player plays, and the one playlist that was requested after its play is another's.
+  assert.equal(await askedFor("a", [clip("a", { active: true }), clip("b", { played: false })], ["b"]), PAGE);
+  assert.equal(await askedFor("a", [clip("a", { active: true }), clip("b")], ["a", "b"]), PAGE, "two played players");
+  assert.equal(await askedFor("b", [named("a", { active: true }), clip("b")], ["a", "next"]), PAGE, "beside one that names its source");
+});
+
+test("a source a player names but the document never requested is not handed over", async () => {
+  assert.equal(await askedFor("a", [named("a", { active: true }), named("b")], ["b", "next"]), PAGE);
+  const h = await openBrowser({ tabs: [{ id: 7, url: PAGE, title: "Film", frames: [{ frameId: 3, url: "https://embed.example/player" }] }] });
+  await h.network({ url: listOf("a"), mime: HLS, frame: 3 });
+  await h.scan({ players: [named("a", { active: true }), named("b")] });
+  await h.tile("a");
+  assert.equal(h.handoffs().at(-1)?.url, PAGE, "requested by another document");
+});
+
+test("a lone player hands over the source it names, not the preloaded playlist of the next video", async () => {
+  assert.equal(await askedFor("a", [named("a", { active: true })], ["a", "next"]), listOf("a"));
+  assert.match(await askedFor("a", [clip("a", { active: true })], ["a", "next"]), /Several streams/);
+});
+
+test("an advertisement before the film and the film each hand over what they play", async () => {
+  const film = named("film"), advertisement = named("ad", { element: "film", active: true });
+  const h = await openBrowser();
+  await h.network({ url: listOf("film"), mime: HLS });
+  await h.network({ url: listOf("ad"), mime: HLS });
+  await h.scan({ players: [advertisement, named("b")] });
+  await h.tile("ad");
+  assert.equal(h.handoffs().at(-1)?.url, listOf("ad"));
+  await h.network({ url: listOf("film"), mime: HLS });
+  await h.scan({ players: [{ ...film, active: true }, named("b")] });
+  await h.tile("film");
+  assert.equal(h.handoffs().at(-1)?.url, listOf("film"));
+  // One in an element of its own over the film names nothing and does not get the film.
+  assert.equal(await askedFor("over", [clip("over", { active: true }), named("a")], ["a"]), PAGE);
+});
+
+test("a player that names a quality hands over the playlist the quality belongs to", async () => {
+  const h = await openBrowser(), players = [named("a", { source: listOf("a-high"), active: true }), named("b")];
+  for (const name of ["a", "a-high", "b"]) await h.network({ url: listOf(name), mime: HLS });
+  await h.send({ channel: "ssdownload-content", event: "manifest", pageUrl: PAGE, manifest: { url: listOf("a"), relations: [{ url: listOf("a-high"), role: "variant" }] } });
+  await h.scan({ players });
+  await h.tile("a");
+  assert.equal(h.handoffs().at(-1)?.url, listOf("a"));
+});
+
+test("a silent endless preview that names its source adds no entry", async () => {
+  const h = await openBrowser();
+  for (const name of ["a", "b"]) await h.network({ url: listOf(name), mime: HLS });
+  await h.scan({ players: [named("a", { active: true }), named("b", { loop: true, muted: true })] });
+  assert.equal((await h.openPopup()).labels().length, 1);
+});
+
+// ---- an answer the worker hears of late
+
+// Firefox can report an answer to the worker after the page has listed the finished request.
+const lateAnswer = async (answer, before = async () => {}) => {
+  const h = await openBrowser({ firefox: true }), url = "https://ads.example/cdn/manifest/film.m3u8?vmap=1";
+  await h.network({ url: MASTER, mime: HLS });
+  await h.scan({ players: [player()] });
+  await h.network({ url, ...answer, meanwhile: async () => {
+    await before(h, url);
+    await h.send({ channel: "ssdownload-content", event: "resource", pageUrl: PAGE, sources: [{ url, contentType: "", kind: "url", pageUrl: PAGE }] });
+  } });
+  const { error } = await h.tile("1");
+  return error ?? h.handoffs().at(-1)?.url;
+};
+for (const [what, answer] of [["an advertisement schedule", { mime: "application/xml" }], ["no content", { status: 204 }]]) {
+  test(`${what} at a manifest address is no stream of the player, also when the answer is heard of late`, async () => {
+    assert.equal(await lateAnswer(answer), MASTER);
+  });
+}
+
+test("a second stream heard of late still has to be chosen", async () => {
+  for (const answer of [{ mime: HLS }, { status: 304 }, { status: 403, mime: "text/html" }]) assert.match(await lateAnswer(answer), /Several streams/, JSON.stringify(answer));
+  const read = (h, url) => h.send({ channel: "ssdownload-content", event: "manifest", pageUrl: PAGE, manifest: { url, relations: [] }, sources: [{ url, contentType: HLS, pageUrl: PAGE }] });
+  assert.match(await lateAnswer({ mime: "application/xml" }, read), /Several streams/, "the page read a playlist there, whatever its type says");
+});
+
 test("beside a second player a new source ends what was seen before, for both", async () => {
   const beside = (name, fields) => player({ id: `other-${name}`, element: "9", title: "Films", urls: [`blob:https://site.example/other-${name}`], played: true, ...fields });
   const next = async page => {
