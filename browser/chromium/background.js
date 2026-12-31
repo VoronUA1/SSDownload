@@ -550,6 +550,11 @@ function descriptiveTitle(value, host, siteNames = []) {
   return title;
 }
 
+// Two independent signs, or a title that says nothing but "Advertisement": ad libraries add such an
+// element before it has an address, with no other mark. offersMedia() in content.js decides alike.
+function suspectedAd(player) {
+  return player.adSignals.length >= 2 || player.adSignals.includes("ad-title");
+}
 function videoRecords(tabId) {
   const items = [...(mediaByTab.get(tabId)?.values() || [])].filter(s => ["hls","dash","video","audio","blob","webrtc"].includes(s.kind));
   const tabFrames = [...frames.values()].filter(f => f.tabId === tabId);
@@ -593,7 +598,7 @@ function videoRecords(tabId) {
       const ambiguousChoices=choices.length?[]:((eligible.length===1 && eligible[0]===player && manifests.length>1)?manifests:direct.length>1?direct:[]);
       for (const candidate of [...choices,...ambiguousChoices]) for (const u of descendants(candidate)) used.add(`${frame.frameId}\n${u}`);
       player.urls.forEach(u => used.add(`${frame.frameId}\n${u}`));
-      const ad = player.adSignals.length >= 2;
+      const ad = suspectedAd(player);
       // General preview rule: an endless, silent player that started without the user asking is a
       // preview or an ad on any site (home-page hovers, carousels, suggestion tiles). Its page
       // address is not content, so it never becomes a candidate of its own.
@@ -602,7 +607,7 @@ function videoRecords(tabId) {
       const descriptiveFrameTitle=descriptiveTitle(frameTitle,frameHost,frame.siteNames);
       const descriptiveTabTitle=descriptiveTitle(frame.tabTitle,topHost,top?.siteNames);
       const sourcedPlayers=shown.filter(p=>p.urls.length || p.active || p.played);
-      const contentPlayers=sourcedPlayers.filter(p=>p.adSignals.length < 2 && !(p.loop && p.muted && !p.userActivated));
+      const contentPlayers=sourcedPlayers.filter(p=>!suspectedAd(p) && !(p.loop && p.muted && !p.userActivated));
       const onePlayer=(contentPlayers.length || sourcedPlayers.length)===1;
       const distinctPlayerTitle=player.title && player.title!==frameTitle && player.title!==frame.tabTitle && !/^(?:video|player|embed|master|index|manifest|stream|hls|dash)$/i.test(player.title.trim()) && !PLACEHOLDER_TITLE.test(player.title.trim());
       const title = player.explicitTitle ? player.title : onePlayer && descriptiveFrameTitle ? frameTitle : onePlayer ? (frame.tabTitle || player.title) : distinctPlayerTitle ? player.title : t("playerTitleFallback", player.id);
@@ -1611,7 +1616,7 @@ async function topPageUrl(tabId, item) {
   // An embed that is hidden now, as in a closed tab of the page, is no source to offer, but the
   // page's video could be that one.
   const hiddenElsewhere = [...frames.values()].some(frame => frame.tabId === tabId
-    && frame.playerSignals?.hiddenEmbeds?.some(url => url !== targetHref));
+    && frame.hiddenEmbeds?.some(url => url !== targetHref));
   if (elsewhere || hiddenElsewhere) return null;
   try {
     const top = safeUrl((await invoke(api.tabs, "get", tabId))?.url)?.href || null;
@@ -2161,16 +2166,18 @@ async function handleContentMessage(message, sender) {
       embedSeen.add(url);
       embeds.push({url,title:String(embed?.title||"").slice(0,120)});
     }
-    const hiddenEmbeds=(Array.isArray(declared?.hiddenEmbeds)?declared.hiddenEmbeds:[]).slice(0,4).flatMap(value=>safeUrl(value)?.href ?? []);
     // A message without the field (the in-page gesture report) leaves the document's
     // already reported markup facts in place; a new document starts without them.
     const playerSignals = declared
-      ? (embeds.length || hiddenEmbeds.length || declared.containers === true || declared.playerScripts === true
-        ? {embeds,hiddenEmbeds,containers:declared.containers===true,playerScripts:declared.playerScripts===true} : null)
+      ? (embeds.length || declared.containers === true || declared.playerScripts === true
+        ? {embeds,containers:declared.containers===true,playerScripts:declared.playerScripts===true} : null)
       : (otherDocument || moved ? null : previous?.playerSignals ?? null);
+    const hiddenEmbeds = declared
+      ? (Array.isArray(declared.hiddenEmbeds)?declared.hiddenEmbeds:[]).slice(0,4).flatMap(value=>safeUrl(value)?.href ?? [])
+      : (otherDocument || moved ? [] : previous?.hiddenEmbeds ?? []);
     const pending = pendingCapabilities.get(key);
     const siteNames=(Array.isArray(message.siteNames)?message.siteNames:[]).filter(name=>typeof name==="string").slice(0,4).map(name=>name.slice(0,120));
-    frames.set(key, {tabId, frameId, documentId, url:frameUrl, opaque:sender.origin==="null", players,responseStatus,playerSignals,
+    frames.set(key, {tabId, frameId, documentId, url:frameUrl, opaque:sender.origin==="null", players,responseStatus,playerSignals,hiddenEmbeds,
       pageTitle:String(message.pageTitle||"").slice(0,180), tabTitle:String(sender.tab.title||"").slice(0,180), tabHost:urlHost(sender.tab.url)||"", siteNames,
       observationCapabilities:(!otherDocument ? previous?.observationCapabilities : null)
         || (pending?.documentId === documentId ? pending.capabilities : null),

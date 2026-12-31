@@ -174,7 +174,7 @@ function collectPlayerSignals(containers = queryMediaRoots(PLAYER_CONTAINER_SELE
     // address name no document to resolve, so neither is an embed candidate.
     if (!url || url.startsWith("blob:") || seen.has(url) || !PLAYER_SIGNAL_PATTERN.test(url)) continue;
     if (!showsPlayer(node)) {
-      if (hiddenEmbeds.length < 4 && !AD_ADDRESS.test(url)) hiddenEmbeds.push(url);
+      if (hiddenEmbeds.length < 4 && !hiddenEmbeds.includes(url) && !AD_ADDRESS.test(url)) hiddenEmbeds.push(url);
       continue;
     }
     seen.add(url);
@@ -1044,7 +1044,7 @@ function offersPage() {
 // for that case instead.
 function offersMedia(node, player) {
   return (node.tagName !== "AUDIO" || usageModes.audio) && (player.urls.length > 0 || player.active || player.played)
-    && !player.concealed && player.adSignals.length < 2 && !hiddenMedia.has(node) && node.checkVisibility?.() !== false;
+    && !player.concealed && player.adSignals.length < 2 && !player.adSignals.includes("ad-title") && !hiddenMedia.has(node) && node.checkVisibility?.() !== false;
 }
 
 // Puts a tile into the host that belongs to its player: the page's own, or one inside the modal

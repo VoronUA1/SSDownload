@@ -4308,6 +4308,16 @@ test("generic branded player frame titles fall back to the tab title even beside
   assert.equal(state.videos[0].titleSource, "tab");
 });
 
+test("ad elements known only by their title leave the film its name and are marked as ads", async () => {
+  const h = backgroundHarness();
+  const film = "https://cdn.example/film.mp4";
+  const ad = id => ({ id, title: "Advertisement", explicitTitle: true, urls: [`https://cdn.example/${id}.mp4`], active: false, played: true, adSignals: ["ad-title"] });
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "doc-1", pageUrl: "https://site.example/watch", pageTitle: "Dog digs a snow fort",
+    players: [{ id: "main", title: "", urls: [film], active: true }, ad("ad-1"), ad("ad-2")], sources: [{ url: film, contentType: "video/mp4", kind: "url", playerId: "main" }] });
+  const { videos } = await h.state(7);
+  assert.deepEqual(videos.filter(item => !item.suspectedAd).map(item => [item.url, item.title]), [[film, "Dog digs a snow fort"]]);
+});
+
 test("a page answered at a .m3u8 address hides it unless the request was refused or a player owns the address", async () => {
   const pageUrl = "https://site.example/watch";
   const url = "https://cdn.example/film.m3u8";

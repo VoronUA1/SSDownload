@@ -897,7 +897,7 @@ test("content discovery tells ad boxes from ordinary wrappers and reports hidden
   const document={baseURI:"https://site.example/watch",documentElement:{},title:"Page",querySelector(){return null;},
     querySelectorAll(selector){
       if(selector==="video, audio")return [adTitleVideo,adSlotVideo,mainVideo,titleOnly,...ordinary];
-      if(selector==="iframe")return [hiddenIframe,hiddenAdFrame,adIframe,realIframe,audioIframe];
+      if(selector==="iframe")return [hiddenIframe,hiddenIframe,hiddenAdFrame,adIframe,realIframe,audioIframe];
       if(selector.includes('[class*="player"'))return containers;
       return [];
     },addEventListener(){}};
@@ -911,7 +911,9 @@ test("content discovery tells ad boxes from ordinary wrappers and reports hidden
   assert.deepEqual(found[0].adSignals,["ad-title","request-host"]);
   assert.deepEqual(found[1].adSignals,["player-identity","ad-container"]);
   assert.deepEqual(found[2].adSignals,[]);
-  assert.deepEqual(found[3].adSignals,["ad-title"],"one attribute is one sign, not two");
+  assert.deepEqual(found[3].adSignals,["ad-title"]);
+  const offered=JSON.parse(vm.runInContext('JSON.stringify(((nodes,seen)=>nodes.map((node,index)=>offersMedia(node,seen[index])))(queryMediaRoots("video, audio"),players()))',context));
+  assert.deepEqual(offered,[false,false,true,false,...ordinary.map(()=>true)],"an element titled only as an ad gets no button, a film in an ordinary wrapper does");
   assert.deepEqual(found.slice(4).map(player=>player.adSignals),ordinary.map(()=>[]),"an ordinary wrapper or film title is no sign of an ad");
   const collect=()=>JSON.parse(vm.runInContext("JSON.stringify(collectPlayerSignals())",context));
   const signals=collect();
