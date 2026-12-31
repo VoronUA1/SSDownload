@@ -442,7 +442,7 @@ function technicalResource(url, mime = "") {
 
 // Manifest ancestry is explicit URI linkage, never a filename/size heuristic.
 function normalizeRelations(values) {
-  const allowed=new Set(["variant","audio","init","segment"]), result=[];
+  const allowed=new Set(["variant","audio","init","segment","image"]), result=[];
   for(const value of Array.isArray(values)?values:[]) {
     const relation=typeof value==="string"?{url:value,role:"variant"}:value;
     const url=safeUrl(relation?.url)?.href;
@@ -454,6 +454,7 @@ function normalizeRelations(values) {
 function hlsRelations(text, base) {
   text=text.trimStart();
   if (!text.startsWith("#EXTM3U")) return [];
+  if (/^#EXT-X-IMAGES-ONLY\s*$/m.test(text)) return [{url:base,role:"image"}];
   const result = [];
   let variant = false;
   for (const line of text.split(/\r?\n/).map(s => s.trim())) {
@@ -470,6 +471,10 @@ function hlsRelations(text, base) {
 }
 function sourceKey(item) { return `${item.frameId ?? -1}\n${item.kind}\n${item.url}`; }
 function manifestKey(tabId, item) { return `${tabId}\n${item.frameId ?? -1}\n${item.url}`; }
+function manifestRelations(tabId, item) {
+  const clean = withoutHash(item.url);
+  return manifestLinks.get(manifestKey(tabId, item)) || (item.url !== clean ? manifestLinks.get(manifestKey(tabId, { ...item, url: clean })) : null) || [];
+}
 // Everything an incognito tab shows stays out of requests of the worker's own, which come from the
 // regular profile, and off the disk. A tab that is gone cannot tell and counts as one.
 async function isIncognito(tabId) {
@@ -548,13 +553,15 @@ function descriptiveTitle(value, host, siteNames = []) {
   return title;
 }
 
-// Two independent signs, or a title that says nothing but "Advertisement": ad libraries add such an
-// element before it has an address, with no other mark. offersMedia() in content.js decides alike.
+// Two independent signs, or one that leaves no doubt: a title that says nothing but "Advertisement", which ad libraries
+// give an element before it has an address, or an ad server that holds the frame or delivers the file. suspectedAd() in
+// content.js decides alike.
 function suspectedAd(player) {
-  return player.adSignals.length >= 2 || player.adSignals.includes("ad-title");
+  return player.adSignals.length >= 2 || player.adSignals.includes("ad-title") || player.adSignals.includes("ad-server");
 }
 function videoRecords(tabId) {
-  const items = [...(mediaByTab.get(tabId)?.values() || [])].filter(s => ["hls","dash","video","audio","blob","webrtc"].includes(s.kind));
+  const items = [...(mediaByTab.get(tabId)?.values() || [])].filter(s => ["hls","dash","video","audio","blob","webrtc"].includes(s.kind)
+    && !manifestRelations(tabId, s).some(relation => relation.role === "image"));
   const tabFrames = [...frames.values()].filter(f => f.tabId === tabId);
   const result = [];
   const used = new Set();
@@ -564,8 +571,7 @@ function videoRecords(tabId) {
     if (seen.has(clean)) return seen;
     seen.add(clean);
     if (item.url !== clean) seen.add(item.url);
-    const list = manifestLinks.get(manifestKey(tabId, item)) || (item.url !== clean ? manifestLinks.get(manifestKey(tabId, { ...item, url: clean })) : null) || [];
-    for (const child of list) descendants({url:typeof child==="string"?child:child.url,frameId:item.frameId}, seen);
+    for (const child of manifestRelations(tabId, item)) descendants({url:typeof child==="string"?child:child.url,frameId:item.frameId}, seen);
     return seen;
   };
   const sameDiscoveryDocument=(left,right)=>left.documentId||right.documentId?!!left.documentId&&left.documentId===right.documentId:!left.pageUrl||!right.pageUrl||left.pageUrl===right.pageUrl;
@@ -580,7 +586,9 @@ function videoRecords(tabId) {
     const directByPlayer=new Map(frame.players.map(p=>[p,roots.filter(item=>item.downloadable && inFrameDocument(item) && [...descendants(item)].some(u=>p.urls.includes(u)))]));
     const assigned=new Set([...directByPlayer.values()].flat());
     const observed=roots.filter(item=>inFrameDocument(item) && ["hls","dash"].includes(item.kind) && item.lastSeen>=frame.since && !assigned.has(item));
-    const newer=observed.filter(item=>item.lastSeen>=frame.startedOver), manifests=newer.length?newer:observed;
+    const newer=observed.filter(item=>item.lastSeen>=frame.startedOver);
+    // Several playlists from before an advertisement do not tell which one is the film's.
+    const manifests=newer.length?newer:frame.keptOverAdvert && observed.length>1?[]:observed;
     // Concealed media that is not playing (a seek-bar preview) is no player the user watches:
     // it neither offers a candidate nor makes the page's one blob player ambiguous.
     const shown=frame.players.filter(p=>!p.concealed || p.active);
@@ -609,8 +617,9 @@ function videoRecords(tabId) {
       const descriptiveTabTitle=descriptiveTitle(frame.tabTitle,topHost,top?.siteNames);
       const sourcedPlayers=shown.filter(p=>p.urls.length || p.active || p.played);
       const contentPlayers=sourcedPlayers.filter(p=>!suspectedAd(p) && !(p.loop && p.muted && !p.userActivated));
-      const onePlayer=(contentPlayers.length || sourcedPlayers.length)===1;
-      const distinctPlayerTitle=player.title && player.title!==frameTitle && player.title!==frame.tabTitle && !/^(?:video|player|embed|master|index|manifest|stream|hls|dash)$/i.test(player.title.trim()) && !PLACEHOLDER_TITLE.test(player.title.trim());
+      // The page's title belongs to its film, never to an advertisement.
+      const onePlayer=!ad && (contentPlayers.length || sourcedPlayers.length)===1;
+      const distinctPlayerTitle=player.title && !(ad && player.title===frame.shownTitle) && player.title!==frameTitle && player.title!==frame.tabTitle && !/^(?:video|player|embed|master|index|manifest|stream|hls|dash)$/i.test(player.title.trim()) && !PLACEHOLDER_TITLE.test(player.title.trim());
       const title = player.explicitTitle ? player.title : onePlayer && descriptiveFrameTitle ? frameTitle : onePlayer ? (frame.tabTitle || player.title) : distinctPlayerTitle ? player.title : t("playerTitleFallback", player.id);
       // Only a title that names content is a suggestion for the file name (see suggestedFilename).
       const titleSource=player.explicitTitle?"element":onePlayer&&descriptiveFrameTitle?"frame":onePlayer&&descriptiveTabTitle?"tab":distinctPlayerTitle&&descriptiveTitle(player.title,frameHost,frame.siteNames)?"player":"generic";
@@ -728,6 +737,10 @@ api.webNavigation?.onCommitted?.addListener(async details => {
   if (details.frameId === 0) { forgetDocuments(details.tabId, details.documentId); saveSession(); }
   await pruneFrames(details.tabId);
 });
+// A player in a frame can go on to the film of the page's new address while its own document stays the same.
+function notePageChange(tabId) {
+  for (const frame of frames.values()) if (frame.tabId === tabId && frame.frameId !== 0) frame.shownSince = Date.now();
+}
 // A document that changes its address may show another film from then on; the next report tells
 // whether it does (see `handleContentMessage`).
 const noteAddressChange = async details => {
@@ -735,6 +748,7 @@ const noteAddressChange = async details => {
   const frame = frames.get(`${details.tabId}\n${details.frameId}`);
   if (!frame || frame.url === details.url) return;
   frame.movedAt ??= Date.now();
+  if (details.frameId === 0) notePageChange(details.tabId);
   saveSession();
 };
 api.webNavigation?.onHistoryStateUpdated?.addListener(noteAddressChange);
@@ -948,8 +962,7 @@ function relationRoles(tabId,item,roles=new Map(),seen=new Set()) {
   const clean=withoutHash(item.url);
   if(seen.has(clean)) return roles;
   seen.add(clean);
-  const list=manifestLinks.get(manifestKey(tabId,item)) || (item.url!==clean ? manifestLinks.get(manifestKey(tabId,{...item,url:clean})) : null) || [];
-  for(const relation of list) {
+  for(const relation of manifestRelations(tabId,item)) {
     const url=typeof relation==="string"?relation:relation.url, role=typeof relation==="string"?"variant":relation.role;
     const childClean=withoutHash(url);
     if(!roles.has(childClean)) roles.set(childClean,role);
@@ -2123,7 +2136,7 @@ async function handleContentMessage(message, sender) {
     const documentId = String(sender.documentId || message.documentId || "").slice(0,100);
     // The app would fetch a subtitle from inside the user's network, where a public page cannot reach.
     const inNetwork=privateHost(new URL(frameUrl).hostname);
-    const allowedAdSignals=new Set(["player-identity","ad-title","ad-container","request-host","promotional-link","playback-pattern","skip-control"]);
+    const allowedAdSignals=new Set(["player-identity","ad-title","ad-container","request-host","promotional-link","playback-pattern","skip-control","ad-server","ad-interface"]);
     const players = message.players.slice(0,100).map(p => {
       const id=String(p.id).slice(0,100);
       const tracks=(Array.isArray(p.tracks)?p.tracks:[]).slice(0,32).flatMap(track=>{
@@ -2152,21 +2165,44 @@ async function handleContentMessage(message, sender) {
     // In an unchanged document at an unchanged address, a player that recreates its MediaSource before it held any data
     // is still starting its film, so the manifests stay. Any later change of the source can be another film.
     const startsOver = (old, p) => !otherDocument && !moved && movedAt === undefined && !old.loaded
-      && p.element === old.element && p.title === old.title
+      && p.element === old.element && p.title === old.title && suspectedAd(p) === suspectedAd(old)
       && old.urls.every(u => u.startsWith("blob:"))
       && p.urls.length > 0 && p.urls.every(u => u.startsWith("blob:"));
-    const replaced = previous && previous.players.some(old=>old.urls.length && !players.some(p=>sameSource(old, p) || startsOver(old, p)));
+    const ended = previous ? previous.players.filter(old=>old.urls.length && !players.some(p=>sameSource(old, p))) : [];
+    // Another address or title can mean another film from then on.
+    // The report of a click on a button names no page title; the last one known still holds.
+    const shownTitle = typeof message.pageTitle === "string" ? message.pageTitle.slice(0,180) : previous?.shownTitle;
+    const shownSince = movedAt ?? (moved || previous && previous.shownTitle !== shownTitle ? Date.now() : previous?.shownSince);
+    if (moved && frameId === 0 && movedAt === undefined) notePageChange(tabId);
+    // An advertisement whose file the browser was seen to load requests no playlist, so the ones seen are the film's and
+    // stay when it ends. Any other advertisement may have brought one, and one from before a change may be another film's.
+    const inFrame = [...(mediaByTab.get(tabId)?.values() || [])].filter(item => item.frameId === frameId);
+    const answered = (item, url) => [item, ...(item.requestContext?.redirects || [])].some(seen => withoutHash(seen.url) === withoutHash(url));
+    const playsFiles = old => old.urls.every(url => inFrame.some(item => item.kind === "video" && item.source === "network" && answered(item, url)));
+    const leavesFilm = old => suspectedAd(old) && playsFiles(old) && !inFrame.some(item => ["hls","dash"].includes(item.kind) && item.firstSeen < shownSince);
+    const kept = !otherDocument && ended.some(leavesFilm);
+    const replaced = ended.some(old=>!leavesFilm(old) && !players.some(p=>startsOver(old, p)));
     // What was observed before this belongs to the film that is gone: the new one began when the page changed
     // its address, or else after the last report that still showed the old one.
     const since = otherDocument || replaced ? movedAt ?? previous.updatedAt : previous?.since || 0;
-    // What a player that started over kept is only a fallback for what was seen from this time on.
-    const startedOver = otherDocument || replaced ? undefined
-      : previous?.players.some(old=>old.urls.length && !players.some(p=>sameSource(old, p))) ? previous.updatedAt : previous?.startedOver;
+    // What was kept when a player started over or an advertisement ended is only a fallback for what was seen from this time on.
+    const startedOver = otherDocument || replaced ? undefined : ended.length ? previous.updatedAt : previous?.startedOver;
     if (otherDocument || replaced) {
       const values = mediaByTab.get(tabId);
-      if (values) for (const [key,item] of values) if (item.frameId === frameId && (otherDocument
+      const own = [...(values || [])].filter(([,item]) => item.frameId === frameId);
+      const dropped = new Set(own.filter(([,item]) => otherDocument
         ? item.source!=="network" || (item.documentId ? item.documentId!==documentId : item.lastSeen<since)
-        : item.lastSeen<since || (item.source!=="network" && movedAt===undefined))) {
+        : item.lastSeen<since || (item.source!=="network" && movedAt===undefined)));
+      // A playlist takes along the qualities and other parts it lists, unless one that stays lists them as well.
+      if (!otherDocument) {
+        const address = ([,item]) => withoutHash(item.url);
+        const parts = entries => new Set(entries.flatMap(([,item]) => [...relationRoles(tabId,item).keys()]));
+        const stays = own.filter(entry => !dropped.has(entry)), valid = new Set(stays.map(address));
+        const gone = parts([...dropped].filter(entry => !valid.has(address(entry))));
+        const shared = parts(stays.filter(entry => !gone.has(address(entry))));
+        for (const entry of stays) if (gone.has(address(entry)) && !shared.has(address(entry))) dropped.add(entry);
+      }
+      for (const [key,item] of dropped) {
         values.delete(key); manifestLinks.delete(manifestKey(tabId,item)); manifestTasks.delete(manifestKey(tabId,item));
       }
     }
@@ -2195,10 +2231,11 @@ async function handleContentMessage(message, sender) {
     const pending = pendingCapabilities.get(key);
     const siteNames=(Array.isArray(message.siteNames)?message.siteNames:[]).filter(name=>typeof name==="string").slice(0,4).map(name=>name.slice(0,120));
     frames.set(key, {tabId, frameId, documentId, url:frameUrl, opaque:sender.origin==="null", players,responseStatus,playerSignals,hiddenEmbeds,
-      pageTitle:String(message.pageTitle||"").slice(0,180), tabTitle:String(sender.tab.title||"").slice(0,180), tabHost:urlHost(sender.tab.url)||"", siteNames,
+      pageTitle:String(message.pageTitle||"").slice(0,180), shownTitle, tabTitle:String(sender.tab.title||"").slice(0,180), tabHost:urlHost(sender.tab.url)||"", siteNames,
       observationCapabilities:(!otherDocument ? previous?.observationCapabilities : null)
         || (pending?.documentId === documentId ? pending.capabilities : null),
-      since, startedOver, updatedAt:Date.now()});
+      since, startedOver, shownSince:otherDocument || replaced ? undefined : shownSince,
+      keptOverAdvert:!otherDocument && !replaced && (kept || previous?.keptOverAdvert === true), updatedAt:Date.now()});
     pendingCapabilities.delete(key);
     evictOldestFrames();
   }

@@ -383,10 +383,10 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
     },
     // The links content.js finds in a document; one without them has no content script.
     links(links, { tab = 7, frame = 0 } = {}) { tabList.get(tab).links.set(frame, links); },
-    // The click on a player's tile.
+    // The click on a player's tile, whose message names no page title.
     async tile(playerId, { tab = 7, frame = 0, mediaKind = "video" } = {}) {
       const fields = tabList.get(tab).reports.get(frame);
-      const reply = await send(reportMessage(tab, frame, { ...fields, event: "download-video", mediaKind, playerId }), tab, frame);
+      const reply = await send(reportMessage(tab, frame, { ...fields, event: "download-video", mediaKind, playerId, pageTitle: undefined }), tab, frame);
       await settle();
       return plain(reply);
     },
@@ -394,8 +394,9 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
     // `typed` the address. Chrome tells the origin that asked, "null" for an opaque one, and leaves it out
     // where the extension may not read it (`unreadable`). Firefox tells the address of the document that
     // asked and of the one the answer is for, neither for an opaque origin, and a navigation of the tab is
-    // for none. A navigation names no document ID: it has none yet. `meanwhile` runs before the answer.
-    async network({ tab = 7, frame = 0, by = frame, url, type = "xmlhttprequest", method = "GET", status = 200, mime = "", headers = {}, disposition, typed = false, unreadable = false, meanwhile }) {
+    // for none. A navigation names no document ID: it has none yet. `meanwhile` runs before the answer,
+    // which comes from the address `redirect` when the server sends the browser there.
+    async network({ tab = 7, frame = 0, by = frame, url, type = "xmlhttprequest", method = "GET", status = 200, mime = "", headers = {}, disposition, typed = false, unreadable = false, redirect, meanwhile }) {
       const asker = frameOf(tab, by), origin = frameOrigin(tab, asker);
       const originUrl = typed ? undefined : principalAddress(tab, asker);
       const documentUrl = type === "main_frame" ? undefined : principalAddress(tab, type === "sub_frame" ? frameOf(tab, asker.parentFrameId) : asker);
@@ -405,6 +406,11 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
         ...(firefox ? { originUrl, documentUrl } : typed || unreadable ? {} : { initiator: origin }),
         ...(type === "main_frame" || type === "sub_frame" ? {} : { documentId: asker.documentId }) };
       events.beforeSendHeaders.fire({ ...details, requestHeaders: Object.entries({ ...headers, ...(url.startsWith("https:") ? { "Sec-Fetch-Site": site } : {}) }).map(([name, value]) => ({ name, value })) });
+      if (redirect) {
+        events.beforeRedirect.fire({ ...details, redirectUrl: redirect, statusCode: 302 });
+        details.url = redirect;
+        events.beforeSendHeaders.fire({ ...details, requestHeaders: [] });
+      }
       await meanwhile?.();
       events.headersReceived.fire({ ...details, statusCode: status, responseHeaders: [{ name: "Content-Type", value: mime },
         ...(disposition ? [{ name: "Content-Disposition", value: disposition }] : [])] });

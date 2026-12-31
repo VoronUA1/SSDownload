@@ -143,13 +143,45 @@ const PLAYER_CONTAINER_SELECTOR = '[id*="player" i],[class*="player" i],[id*="vi
 // The names ad scripts give their boxes, as whole words: "download-container" and "lead-wrapper"
 // end in the same letters.
 const AD_BOX_NAME = /(?:^|[\s_-])(?:ad-container|ad-slot|ad-wrapper|ima-slot|video-ads|vjs-ad)(?:$|[\s_-])|(?:^|\s)videoAdUi/i;
+// VPAID, the interface of video advertisements, in the name of the box an advertisement runs in.
+const AD_INTERFACE_SELECTOR = '[id^="vpaid" i], [id*="-vpaid" i], [id*="_vpaid" i]';
 const AD_ADDRESS = /(?:^|[/?&._-])(?:doubleclick|adserver|advertisement|dclk_video_ads|web_video_ads|2mdn|googlesyndication|imasdk)(?:[/?&._=-]|$)/i;
 function isAdBox(node) {
   return AD_BOX_NAME.test(`${node.id || ""} ${typeof node.className === "string" ? node.className : ""}`);
 }
+function hostNamesAds(address) {
+  return AD_ADDRESS.test(String(address).split("/", 3).join("/"));
+}
+// The host alone tells an ad server: the path of any site can hold the same words. On a site whose own host holds
+// them they say nothing, neither about its files nor about the players in its frames.
+function onAdServer(address) {
+  const site = topLevelDocument() ? location.origin : location.ancestorOrigins ? [...location.ancestorOrigins].at(-1) : window.parent === window.top ? document.referrer : "";
+  return hostNamesAds(address) && !hostNamesAds(site);
+}
+// A document in a frame below an ad server's shows what that server chose, whatever its own address is.
+// A browser that names no ancestors still has the referrer: the document that holds the frame.
+function inAdFrame() {
+  if (topLevelDocument()) return false;
+  const around = location.ancestorOrigins ? [...location.ancestorOrigins] : [document.referrer];
+  return [location.origin, ...around].some(onAdServer);
+}
+// Two independent signs, or one that leaves no doubt: a title that says nothing but "Advertisement", which ad libraries
+// give an element before it has an address, or an ad server that holds the frame or delivers the file. suspectedAd() in
+// background.js decides alike.
+function suspectedAd(player) {
+  return player.adSignals.length >= 2 || player.adSignals.includes("ad-title") || player.adSignals.includes("ad-server");
+}
 function inAdBox(node) {
+  if (node.closest?.('[data-ad], [data-ad-slot], [aria-label="Advertisement"], [aria-label="Reklam"]')) return true;
   for (let box = node; box; box = box.parentElement) if (isAdBox(box)) return true;
   return false;
+}
+// A player and what holds its document: the hosts of shadow roots and the frames whose page this document can read. An
+// ad script writes its player into frames of its own inside the page's ad slot.
+function withHolders(media) {
+  const nodes = [];
+  for (let node = media; node; node = node.getRootNode?.().host || node.ownerDocument?.defaultView?.frameElement) nodes.push(node);
+  return nodes;
 }
 // Large enough for the smallest player, an audio bar; helper frames measure a pixel or nothing.
 function roomForPlayer(width, height) {
@@ -160,7 +192,7 @@ function showsPlayer(node) {
   return node.checkVisibility?.() !== false && (!rect || roomForPlayer(rect.width, rect.height));
 }
 function collectPlayerSignals(containers = queryMediaRoots(PLAYER_CONTAINER_SELECTOR)) {
-  if (!topLevelDocument() && typeof innerWidth === "number" && typeof innerHeight === "number" && !roomForPlayer(innerWidth, innerHeight)) {
+  if (inAdFrame() || (!topLevelDocument() && typeof innerWidth === "number" && typeof innerHeight === "number" && !roomForPlayer(innerWidth, innerHeight))) {
     return {embeds: [], hiddenEmbeds: [], containers: false, playerScripts: false};
   }
   const embeds = [], hiddenEmbeds = [], seen = new Set();
@@ -399,10 +431,18 @@ function tileFits(media, rect) {
   return rect.width >= TILE_MIN_WIDTH && rect.height >= (audio ? TILE_MIN_AUDIO_HEIGHT : TILE_MIN_VIDEO_HEIGHT);
 }
 
+// Whether two elements share at least half of the larger one's box. A small seek-bar preview below an advertisement does not.
+function samePlace(one, other) {
+  const a = one.getBoundingClientRect(), b = other.getBoundingClientRect();
+  const width = Math.min(a.right, b.right) - Math.max(a.left, b.left), height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return width > 0 && height > 0 && width * height * 2 >= Math.max(a.width * a.height, b.width * b.height);
+}
+
 // What the last scan found. Repaints and scroll frames read it: only a scan searches the document.
 let scanned = { media: [], players: [], signals: null, containers: [] };
 function players(found = queryMediaRoots("video, audio")) {
-  return found.map(media => {
+  const adFrame = inAdFrame();
+  const list = found.map(media => {
     const current = media.currentSrc || media.src || "";
     const identity=playerIdentity(media);
     const rect = media.getBoundingClientRect?.();
@@ -414,11 +454,14 @@ function players(found = queryMediaRoots("video, audio")) {
     const adSignals=[];
     if (/(?:^|[\s_-])(ad|advert|advertisement|reklam)(?:$|[\s_-])/i.test(description)) adSignals.push("player-identity");
     if (/^(?:ad|advert|advertisement|reklam)$/i.test(rawTitle)) adSignals.push("ad-title");
-    if (media.closest?.('[data-ad], [data-ad-slot], [aria-label="Advertisement"], [aria-label="Reklam"]') || inAdBox(media)) adSignals.push("ad-container");
+    const holders=withHolders(media);
+    if (holders.some(inAdBox)) adSignals.push("ad-container");
+    if (holders.some(node=>node.closest?.(AD_INTERFACE_SELECTOR))) adSignals.push("ad-interface");
     if (AD_ADDRESS.test(current)) adSignals.push("request-host");
     if (promotionalLink) adSignals.push("promotional-link");
     if (media.autoplay && media.loop && (media.muted || media.defaultMuted)) adSignals.push("playback-pattern");
     if (hasSkipAdControl(media)) adSignals.push("skip-control");
+    if (adFrame || onAdServer(current)) adSignals.push("ad-server");
     const elementTitle=media.getAttribute("title") || media.getAttribute("data-title") || "";
     // Media under `visibility: hidden` (a seek-bar preview the player keeps loaded) is laid out
     // but not shown, which checkVisibility() without options does not see.
@@ -432,6 +475,13 @@ function players(found = queryMediaRoots("video, audio")) {
       loop:media.loop===true, muted:media.muted===true || media.volume===0,
       userActivated:Date.now()-lastUserGestureAt<15000, adSignals,tracks:playerTracks(media,identity.id)};
   });
+  // A page can hide its film while an advertisement stands in the same place, playing or paused. That film is still the
+  // one the user came for.
+  const adverts = found.filter((_, index) => (list[index].active || list[index].played) && list[index].visible && !list[index].concealed && suspectedAd(list[index]));
+  list.forEach((player, index) => {
+    if (player.concealed && player.urls.length && !suspectedAd(player) && adverts.some(advert => samePlace(advert, found[index]))) player.concealed = false;
+  });
+  return list;
 }
 
 // Everything the script draws stands in a host element of its own, behind a closed shadow root:
@@ -897,9 +947,11 @@ function drawnTiles() { return pageOverlay ? [...overlays.values(), pageOverlay]
 
 // The parent a node is rendered in: the slot it fills, or the host of its shadow root.
 function flatParent(node) { return node.assignedSlot || node.parentElement || node.getRootNode?.()?.host || null; }
+// A form's control named "matches" stands in the place of the form's own function.
+function matches(node, selector) { return typeof node.matches === "function" && node.matches(selector); }
 // The nearest element around a node, the node included, that matches.
 function closestRendered(node, selector) {
-  for (let at = node; at; at = flatParent(at)) if (at.matches?.(selector)) return at;
+  for (let at = node; at; at = flatParent(at)) if (matches(at, selector)) return at;
   return null;
 }
 const TOP_LAYER = typeof HTMLElement === "function" && HTMLElement.prototype.showPopover ? "dialog:modal, :fullscreen, :popover-open" : "dialog:modal, :fullscreen";
@@ -921,7 +973,7 @@ function clipsOf(node) {
       if (across || down) found.push([at, across, down]);
       position = style.position;
     }
-    if (at.matches(TOP_LAYER)) break;
+    if (matches(at, TOP_LAYER)) break;
   }
   clips.set(node, found);
   return found;
@@ -1054,7 +1106,7 @@ function offersPage() {
 // for that case instead.
 function offersMedia(node, player) {
   return (node.tagName !== "AUDIO" || usageModes.audio) && (player.urls.length > 0 || player.active || player.played)
-    && !player.concealed && player.adSignals.length < 2 && !player.adSignals.includes("ad-title") && !hiddenMedia.has(node) && node.checkVisibility?.() !== false;
+    && !player.concealed && !suspectedAd(player) && !hiddenMedia.has(node) && node.checkVisibility?.() !== false;
 }
 
 // Puts a tile into the host that belongs to its player: the page's own, or one inside the modal
@@ -1422,7 +1474,7 @@ if (typeof window !== "undefined") {
       return;
     }
     if(data.channel!=="ssdownload-observed-manifest" || typeof data.url!=="string" || data.url.length>16384 || !/^https?:/.test(data.url)) return;
-    const roles=new Set(["variant","audio","init","segment"]);
+    const roles=new Set(["variant","audio","init","segment","image"]);
     const relations=Array.isArray(data.relations)?data.relations.slice(0,200).flatMap(relation=>{
       if(!relation || !roles.has(relation.role) || typeof relation.url!=="string" || relation.url.length>16384 || !/^https?:/.test(relation.url)) return [];
       return [{url:relation.url,role:relation.role}];

@@ -2889,6 +2889,97 @@ test("media under visibility: hidden is reported as concealed and gets no tile",
   assert.deepEqual(h.tiles(), []);
 });
 
+test("a film the page hides while an advertisement plays in its place keeps its tile, a seek-bar preview gets none", async () => {
+  const hidden = rect => Object.assign(playerAt(rect), { currentTime: 0, paused: true, checkVisibility(options) { return options?.visibilityProperty !== true; } });
+  const film = hidden({ left: 40, top: 70, width: 780, height: 440 }), preview = hidden({ left: 300, top: 400, width: 160, height: 90 });
+  const advert = Object.assign(playerAt({ left: 50, top: 80, width: 760, height: 420 }), { currentSrc: "https://ads.example/one.mp4", currentTime: 2, paused: false,
+    getAttribute(name) { return name === "title" ? "Advertisement" : null; } });
+  const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } }, nodes: { "video, audio": [advert, film, preview] } });
+  await vm.runInContext("refreshUsageModes()", h.context);
+  const concealed = () => JSON.parse(vm.runInContext("JSON.stringify(players())", h.context)).map(player => player.concealed);
+  assert.deepEqual(concealed(), [false, false, true]);
+  assert.deepEqual(spots(h), [[48, 78]], "the one tile stands on the film");
+  h.gesture(h.tiles()[0].button);
+  assert.deepEqual([h.sent.at(-1).event, h.sent.at(-1).playerId], ["download-video", vm.runInContext("players()", h.context)[1].id]);
+  advert.paused = true;
+  assert.deepEqual(concealed(), [false, false, true], "the user paused the advertisement");
+  Object.assign(advert, { currentTime: 0 });
+  assert.deepEqual(concealed(), [false, true, true], "no advertisement was started");
+  Object.assign(advert, { paused: false, getAttribute: () => null });
+  assert.deepEqual(concealed(), [false, true, true], "beside a player that is no advertisement");
+});
+
+// An element as the walk out of a document needs it: its boxes, and the shadow root's `host` or the `frameElement` around the outermost.
+function boxAt(fields, parentElement = null) {
+  const outermost = node => { while (node.parentElement) node = node.parentElement; return node; };
+  const attribute = (node, name) => name === "id" ? node.id : node.attributes?.[name];
+  const fits = (node, part) => { const [, name, how, value] = /^\[([\w-]+)(?:([\^*]?)="([^"]*)"(?: i)?)?\]$/.exec(part), own = attribute(node, name);
+    return own !== undefined && (value === undefined || (how === "^" ? own.startsWith(value) : how === "*" ? own.includes(value) : own === value)); };
+  return { id: "", className: "", parentElement, querySelectorAll: () => [],
+    closest(selector) { for (let at = this; at; at = at.parentElement) if (selector.split(", ").some(part => /^\[/.test(part) && fits(at, part))) return at; return null; },
+    getRootNode() { return { host: outermost(this).host }; },
+    get ownerDocument() { return { defaultView: { frameElement: outermost(this).frameElement ?? null } }; }, ...fields };
+}
+// How many tiles a document draws for one player at `currentSrc` inside `parentElement`.
+async function tilesFor(currentSrc, { parentElement = null, location, top } = {}) {
+  const media = playerAt({ left: 10, top: 20, width: 640, height: 360 });
+  Object.defineProperties(media, Object.getOwnPropertyDescriptors(boxAt({ currentSrc }, parentElement)));
+  const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } }, nodes: { "video, audio": [media] }, ...(location ? { location } : {}) });
+  if (top) Object.assign(h.window, { self: h.window, top });
+  await vm.runInContext("refreshUsageModes()", h.context);
+  return h.tiles().length;
+}
+
+test("a player that an ad script writes into frames of its own in the page's ad slot gets no tile", async () => {
+  // The player stands in a frame, and the frame in `around` of the document outside.
+  const framed = (inner, around) => tilesFor("https://cdn.example/one.mp4", { parentElement: boxAt({ id: inner, frameElement: around }) });
+  const slot = boxAt({ id: "sidebar", attributes: { "data-ad-slot": "one" } });
+  assert.equal(await framed("vpaid-container", boxAt({ id: "frame" }, slot)), 0);
+  assert.equal(await framed("player", boxAt({ id: "vpaidjs-frame" }, slot)), 0);
+  assert.equal(await framed("player", boxAt({ id: "frame" }, slot)), 1, "an ad slot alone is one sign");
+  assert.equal(await framed("vpaid-container", boxAt({ id: "frame" }, boxAt({ id: "main" }))), 1, "the ad interface alone is one sign");
+});
+
+test("a player whose file comes from an ad server gets no tile without any other sign", async () => {
+  assert.equal(await tilesFor("https://media.adserver.example/one.mp4"), 0);
+  assert.equal(await tilesFor("https://cdn.example/advertisement/one.mp4"), 1, "a word in the path is one sign");
+  // The same address in a web component that stands in the page's ad box.
+  assert.equal(await tilesFor("https://cdn.example/advertisement/one.mp4", { parentElement: boxAt({ id: "player", host: boxAt({ id: "ad-container" }) }) }), 0);
+});
+
+test("a site whose own host holds the name of an ad server keeps its tiles", async () => {
+  const at = (host, ancestorOrigins) => ({ href: `https://${host}/watch`, origin: `https://${host}`, hostname: host, ancestorOrigins });
+  for (const host of ["www.advertisement.example", "www.adserver.example"]) {
+    assert.equal(await tilesFor(`blob:https://${host}/film`, { location: at(host) }), 1, "a blob source of the page");
+    assert.equal(await tilesFor(`https://media.${host}/film.mp4`, { location: at(host) }), 1, "a file of the site");
+    assert.equal(await tilesFor("blob:https://player.example/film", { location: at("player.example", [`https://${host}`]), top: {} }), 1, "a player in a frame of the site");
+  }
+});
+
+test("a form around the player whose controls are named like the form's own functions keeps the tile", async () => {
+  const control = { tagName: "INPUT" };
+  const form = boxAt({ id: "search", matches: control, closest: control, getRootNode: control, ownerDocument: control }, boxAt({ id: "page" }));
+  assert.equal(await tilesFor("https://cdn.example/film.mp4", { parentElement: form }), 1);
+});
+
+test("a player in a frame of an ad server gets no tile, one in any other frame does", async () => {
+  const at = async (origin, ancestorOrigins, referrer = "") => {
+    const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } }, location: { href: `${origin}/embed/1`, origin, hostname: new URL(origin).hostname, ancestorOrigins },
+      nodes: { "script[src]": [{ src: "https://video.example/player.js" }] } });
+    h.document.referrer = referrer;
+    h.window.self = h.window;
+    h.window.top = { self: {} };
+    await vm.runInContext("refreshUsageModes()", h.context);
+    return [h.tiles().length, vm.runInContext("collectPlayerSignals().playerScripts", h.context)];
+  };
+  const ads = "https://creatives.adserver.example", site = "https://site.example", video = "https://video.example";
+  assert.deepEqual(await at(video, [ads, site]), [0, false], "the ad server's document holds the player's");
+  assert.deepEqual(await at(ads, [site]), [0, false], "the ad server's own document");
+  assert.deepEqual(await at(video, undefined, `${ads}/`), [0, false], "a browser that names no ancestors");
+  assert.deepEqual(await at(video, [site]), [1, true]);
+  assert.deepEqual(await at(video, undefined, `${site}/advertisement/film`), [1, true], "a page is no ad server for a word in its path");
+});
+
 test("a document without a media element offers its own page and drops the offer with the page", async () => {
   // The double has no media element at all: only the embed address an iframe names.
   const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true }, siteEntries: true },
