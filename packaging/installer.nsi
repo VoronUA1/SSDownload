@@ -25,6 +25,11 @@ AllowSkipFiles off
 !define PRODUCT_NAME "SSDownload"
 !define PRODUCT_PUBLISHER "SSDownload Project"
 !define PRODUCT_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SSDownload"
+; Setup unpacks into STAGED and moves the files it replaces to RETIRED. RETIRED holds files to put
+; back only while SWAP_MARK exists.
+!define STAGED "$INSTDIR\ssdownload.new"
+!define RETIRED "$INSTDIR\ssdownload.old"
+!define SWAP_MARK "${RETIRED}\swapping"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 
 Name "${PRODUCT_NAME} ${VERSION}"
@@ -242,9 +247,11 @@ LangString SHORTCUT_UNINSTALL ${LANG_POLISH} "Odinstaluj SSDownload"
 LangString SHORTCUT_UNINSTALL ${LANG_UKRAINIAN} "Видалити SSDownload"
 
 ; Puts 1 on the stack when Setup may write to $INSTDIR, which is a folder that is missing, empty or
-; holds an SSDownload installation, else 0.
+; holds an SSDownload installation, also one whose first Setup was interrupted, else 0.
 Function InstallDirectoryIsUsable
   IfFileExists "$INSTDIR\ssdownload.install" valid_directory
+  IfFileExists "${STAGED}\*.*" valid_directory
+  IfFileExists "${RETIRED}\*.*" valid_directory
   FindFirst $0 $1 "$INSTDIR\*"
   directory_entry:
     StrCmp $1 "" empty_directory
@@ -273,20 +280,41 @@ Function LeaveDirectoryPage
   ${EndIf}
 FunctionEnd
 
-; A program that runs a file keeps it from being replaced or deleted. The Native Messaging host is
-; ssdownload.exe itself, started by a browser for as long as one request lasts, so Setup and the
-; uninstaller wait a bounded time for such a program to end. They never terminate one.
+; A program that has a file open can keep it from being replaced or deleted. The Native Messaging
+; host is ssdownload.exe itself, started by a browser for as long as one request lasts, and a virus
+; scanner reads a new file for a moment. Setup and the uninstaller wait a bounded time for all files
+; together. They never terminate a program.
 !define FILE_WAIT_ATTEMPTS 60
 !define FILE_WAIT_STEP_MS 500
+Var WaitsLeft
 
-; Takes the path of a file on the stack. Setup or the uninstaller stops with exit code 2 and the
-; text ERROR when the file still cannot be opened for writing after the wait.
-!macro WAIT_UNTIL_WRITABLE PREFIX ERROR
+!macro FILE_WAIT PREFIX ERROR
+; Waits a moment for the file or folder $R0. Setup or the uninstaller stops with exit code 2 and the
+; text ERROR once no wait is left.
+Function ${PREFIX}WaitForRelease
+  ${If} $WaitsLeft = 0
+    !if "${PREFIX}" == ""
+      StrCpy $WaitsLeft ${FILE_WAIT_ATTEMPTS}
+      Call RestoreOldVersion
+    !endif
+    DetailPrint "$(${ERROR})"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP "$(${ERROR})"
+    ${EndIf}
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+  ${If} $WaitsLeft = ${FILE_WAIT_ATTEMPTS}
+    DetailPrint "$(DETAIL_FILE_IN_USE)"
+  ${EndIf}
+  IntOp $WaitsLeft $WaitsLeft - 1
+  Sleep ${FILE_WAIT_STEP_MS}
+FunctionEnd
+
+; Takes the path of a program on the stack. One that runs can be renamed, but not opened for writing.
 Function ${PREFIX}WaitUntilWritable
   Exch $R0
   Push $R1
-  Push $R2
-  StrCpy $R2 0
   ${While} ${FileExists} "$R0"
     ClearErrors
     FileOpen $R1 "$R0" a
@@ -294,27 +322,134 @@ Function ${PREFIX}WaitUntilWritable
       FileClose $R1
       ${Break}
     ${EndIf}
-    ${If} $R2 = 0
-      DetailPrint "$(DETAIL_FILE_IN_USE)"
-    ${EndIf}
-    ${If} $R2 >= ${FILE_WAIT_ATTEMPTS}
-      DetailPrint "$(${ERROR})"
-      ${IfNot} ${Silent}
-        MessageBox MB_ICONSTOP "$(${ERROR})"
-      ${EndIf}
-      SetErrorLevel 2
-      Abort
-    ${EndIf}
-    IntOp $R2 $R2 + 1
-    Sleep ${FILE_WAIT_STEP_MS}
+    Call ${PREFIX}WaitForRelease
   ${EndWhile}
-  Pop $R2
   Pop $R1
   Pop $R0
 FunctionEnd
 !macroend
-!insertmacro WAIT_UNTIL_WRITABLE "" ERR_FILE_IN_USE
-!insertmacro WAIT_UNTIL_WRITABLE "un." ERR_FILE_IN_USE_REMOVE
+
+; What Setup installs, in the order it is replaced. The extension folders are parts of their own
+; because Windows does not rename a folder while a folder inside it is open, as one of them is in an
+; Explorer window after "Load unpacked".
+!macro FOR_EACH_PART FUNCTION PROGRAM_FUNCTION
+  !insertmacro CALL_WITH ${FUNCTION} "LICENSE.txt"
+  !insertmacro CALL_WITH ${FUNCTION} "THIRD-PARTY-NOTICES.txt"
+  !insertmacro CALL_WITH ${FUNCTION} "README.md"
+  !insertmacro CALL_WITH ${FUNCTION} "PRIVACY.md"
+  !insertmacro CALL_WITH ${FUNCTION} "sbom.cdx.json"
+  !insertmacro CALL_WITH ${FUNCTION} "app.ico"
+  !insertmacro CALL_WITH ${FUNCTION} "browser\chromium"
+  !insertmacro CALL_WITH ${FUNCTION} "browser\firefox"
+  !insertmacro CALL_WITH ${FUNCTION} "Uninstall.exe"
+  !insertmacro CALL_WITH ${PROGRAM_FUNCTION} "ssdownload-cli.exe"
+  !insertmacro CALL_WITH ${PROGRAM_FUNCTION} "ssdownload.exe"
+  !insertmacro CALL_WITH ${FUNCTION} "ssdownload.install"
+!macroend
+!macro CALL_WITH FUNCTION PART
+  Push "${PART}"
+  Call ${FUNCTION}
+!macroend
+
+; Takes the name of a part on the stack and puts its new copy in place of the installed one, which
+; is missing only between two renames, however long the wait for one of them lasts.
+Function SwapPart
+  Exch $R1
+  Push $R0
+  StrCpy $R0 "$INSTDIR\$R1"
+  ${Do}
+    ClearErrors
+    ${If} ${FileExists} "$R0"
+      Rename "$R0" "${RETIRED}\$R1"
+    ${EndIf}
+    ${IfNot} ${Errors}
+      Rename "${STAGED}\$R1" "$R0"
+      ${IfNot} ${Errors}
+        ${Break}
+      ${EndIf}
+      Rename "${RETIRED}\$R1" "$R0"
+    ${EndIf}
+    Call WaitForRelease
+  ${Loop}
+  Pop $R0
+  Pop $R1
+FunctionEnd
+
+Function SwapProgram
+  Exch $R1
+  Push "$INSTDIR\$R1"
+  Call WaitUntilWritable
+  Push $R1
+  Call SwapPart
+  Pop $R1
+FunctionEnd
+
+; Takes the name of a part on the stack and undoes its swap, however far that got. $R2 is 1
+; afterwards when a program did not let go of the part in time.
+Function RestorePart
+  Exch $R1
+  ${Do}
+    ${IfNot} ${FileExists} "${STAGED}\$R1"
+      Rename "$INSTDIR\$R1" "${STAGED}\$R1"
+    ${EndIf}
+    ${If} ${FileExists} "${RETIRED}\$R1"
+      Rename "${RETIRED}\$R1" "$INSTDIR\$R1"
+    ${EndIf}
+    ${IfNot} ${FileExists} "${RETIRED}\$R1"
+      ${If} ${FileExists} "${STAGED}\$R1"
+      ${OrIfNot} ${FileExists} "$INSTDIR\$R1"
+        ${Break}
+      ${EndIf}
+    ${EndIf}
+    ${If} $WaitsLeft = 0
+      StrCpy $R2 1
+      ${Break}
+    ${EndIf}
+    IntOp $WaitsLeft $WaitsLeft - 1
+    Sleep ${FILE_WAIT_STEP_MS}
+  ${Loop}
+  Pop $R1
+FunctionEnd
+
+; Puts the old version back when this Setup, or an earlier one that was killed, stopped between the
+; first swap and the last, and removes the folders of the swap. What a program still holds after the
+; wait stays with the mark for the next Setup.
+Function RestoreOldVersion
+  Push $R2
+  ${If} ${FileExists} "${SWAP_MARK}"
+    StrCpy $R2 0
+    !insertmacro FOR_EACH_PART RestorePart RestorePart
+    ${If} $R2 = 0
+      Delete "${SWAP_MARK}"
+    ${EndIf}
+  ${EndIf}
+  Call RemoveSwapFolders
+  RMDir "$INSTDIR\browser"
+  Pop $R2
+FunctionEnd
+
+Function RemoveSwapFolders
+  SetOutPath "$INSTDIR"
+  ${IfNot} ${FileExists} "${SWAP_MARK}"
+    RMDir /r "${STAGED}"
+    RMDir /r "${RETIRED}"
+  ${EndIf}
+FunctionEnd
+
+Function StopOnError
+  ${If} ${Errors}
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+FunctionEnd
+
+; Setup also ends here when a file cannot be unpacked, as on a full disk.
+Function .onInstFailed
+  Call RestoreOldVersion
+FunctionEnd
+
+!insertmacro FILE_WAIT "" ERR_FILE_IN_USE
+!insertmacro FILE_WAIT "un." ERR_FILE_IN_USE_REMOVE
 
 Section "$(SEC_CORE_NAME)" SEC_CORE
   SectionIn RO
@@ -340,47 +475,56 @@ Section "$(SEC_CORE_NAME)" SEC_CORE
     Sleep 1200
   ${EndIf}
 
+  StrCpy $WaitsLeft ${FILE_WAIT_ATTEMPTS}
+  StrCpy $R0 "${RETIRED}"
+  Call RestoreOldVersion
+  ${While} ${FileExists} "${RETIRED}\*.*"
+    Call WaitForRelease
+    Call RestoreOldVersion
+  ${EndWhile}
   Push "$INSTDIR\ssdownload.exe"
   Call WaitUntilWritable
   Push "$INSTDIR\ssdownload-cli.exe"
   Call WaitUntilWritable
 
-  ; The documents and the icon come first and the programs last, just before the browser folder
-  ; and the version record, so a Setup that stops on a locked file leaves the old program with
-  ; the old record. A browser can start a host after the checks above, so both programs are
-  ; checked again right before they are replaced.
-  SetOutPath "$INSTDIR"
-  ; Remove only application-owned documents that earlier versions installed.
-  RMDir /r "$INSTDIR\licenses"
-  Delete "$INSTDIR\CHANGELOG.md"
-  Delete "$INSTDIR\RECOVERY.md"
-  Delete "$INSTDIR\RELEASING.md"
-  Delete "$INSTDIR\IMPLEMENTATION_PLAN.md"
-  Delete "$INSTDIR\plan.md"
-  Delete "$INSTDIR\TESTING.md"
-  RMDir /r "$INSTDIR\verification"
+  ; Everything new is unpacked next to the installed files, which stay as they are if that fails.
+  ClearErrors
+  SetOutPath "${STAGED}"
   File "${STAGE_DIR}\LICENSE.txt"
   File "${STAGE_DIR}\THIRD-PARTY-NOTICES.txt"
   File "${STAGE_DIR}\README.md"
   File "${STAGE_DIR}\PRIVACY.md"
   File "${STAGE_DIR}\sbom.cdx.json"
   File "${STAGE_DIR}\app.ico"
-  Push "$INSTDIR\ssdownload-cli.exe"
-  Call WaitUntilWritable
-  Push "$INSTDIR\ssdownload.exe"
-  Call WaitUntilWritable
   File "${STAGE_DIR}\ssdownload-cli.exe"
   File "${STAGE_DIR}\ssdownload.exe"
-
-  RMDir /r "$INSTDIR\browser"
-  SetOutPath "$INSTDIR\browser"
+  SetOutPath "${STAGED}\browser"
   File /r "${STAGE_DIR}\browser\*.*"
   SetOutPath "$INSTDIR"
-
-  FileOpen $0 "$INSTDIR\ssdownload.install" w
+  WriteUninstaller "${STAGED}\Uninstall.exe"
+  FileOpen $0 "${STAGED}\ssdownload.install" w
   FileWrite $0 "SSDownload ${VERSION}$\r$\n"
   FileClose $0
-  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  Call StopOnError
+
+  ; From the mark on, a Setup that stops anywhere puts the old version back, itself or at its next
+  ; run. That takes a complete new version in STAGED.
+  CreateDirectory "${RETIRED}\browser"
+  CreateDirectory "$INSTDIR\browser"
+  FileOpen $0 "${SWAP_MARK}" w
+  FileClose $0
+  Call StopOnError
+  !insertmacro FOR_EACH_PART SwapPart SwapProgram
+
+  ; Registration is a required installer operation, not a copy-only approximation.
+  ExecWait '$\"$INSTDIR\ssdownload.exe$\" --register-host' $0
+  ${If} $0 != 0
+    StrCpy $WaitsLeft ${FILE_WAIT_ATTEMPTS}
+    Call RestoreOldVersion
+    MessageBox MB_ICONSTOP "$(ERR_REGISTER_HOST)" /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
 
   CreateDirectory "$SMPROGRAMS\SSDownload"
   ; The uninstall shortcut is named in the installer's language, so an earlier install may have
@@ -399,12 +543,18 @@ Section "$(SEC_CORE_NAME)" SEC_CORE
   WriteRegDWORD HKCU "${PRODUCT_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${PRODUCT_KEY}" "NoRepair" 1
 
-  ; Registration is a required installer operation, not a copy-only approximation.
-  ExecWait '$\"$INSTDIR\ssdownload.exe$\" --register-host' $0
-  ${If} $0 != 0
-    MessageBox MB_ICONSTOP "$(ERR_REGISTER_HOST)" /SD IDOK
-    Abort
-  ${EndIf}
+  ; The new version is complete.
+  Delete "${SWAP_MARK}"
+  Call RemoveSwapFolders
+  ; Remove only application-owned documents that earlier versions installed.
+  RMDir /r "$INSTDIR\licenses"
+  Delete "$INSTDIR\CHANGELOG.md"
+  Delete "$INSTDIR\RECOVERY.md"
+  Delete "$INSTDIR\RELEASING.md"
+  Delete "$INSTDIR\IMPLEMENTATION_PLAN.md"
+  Delete "$INSTDIR\plan.md"
+  Delete "$INSTDIR\TESTING.md"
+  RMDir /r "$INSTDIR\verification"
   ; The app fetches the media components itself when it starts, where it can show the progress.
 SectionEnd
 
@@ -454,6 +604,7 @@ Section "un.$(SEC_CORE_NAME)" SEC_UN_CORE
     ExecWait '$\"$INSTDIR\ssdownload.exe$\" --quit-registered' $0
     Sleep 1200
   ${EndIf}
+  StrCpy $WaitsLeft ${FILE_WAIT_ATTEMPTS}
   Push "$INSTDIR\ssdownload.exe"
   Call un.WaitUntilWritable
   Push "$INSTDIR\ssdownload-cli.exe"
@@ -468,6 +619,7 @@ Section "un.$(SEC_CORE_NAME)" SEC_UN_CORE
   ${EndIf}
 
   ; A browser can have started a host until the registration was gone.
+  StrCpy $WaitsLeft ${FILE_WAIT_ATTEMPTS}
   Push "$INSTDIR\ssdownload.exe"
   Call un.WaitUntilWritable
   Push "$INSTDIR\ssdownload-cli.exe"
@@ -498,6 +650,8 @@ Section "un.$(SEC_CORE_NAME)" SEC_UN_CORE
   RMDir /r "$INSTDIR\verification"
   Delete "$INSTDIR\app.ico"
   RMDir /r "$INSTDIR\browser"
+  RMDir /r "${STAGED}"
+  RMDir /r "${RETIRED}"
   Delete "$INSTDIR\ssdownload.install"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

@@ -49,6 +49,47 @@ function Get-StartEntries {
     $names = (Get-Item -LiteralPath $RunKey).GetValueNames()
     return @($names | Where-Object { $_ -like 'SSDownload*' }).Count
 }
+# Makes the installed copy look like an earlier version. Bytes after the end of a program do not
+# keep it from running.
+function Set-EarlierVersion {
+    foreach ($name in 'LICENSE.txt', 'README.md', 'app.ico', 'browser\chromium\background.js', 'browser\firefox\manifest.json', 'ssdownload-cli.exe', 'ssdownload.exe') {
+        [System.IO.File]::AppendAllText((Join-Path $InstallDir $name), 'earlier')
+    }
+    [System.IO.File]::WriteAllText((Join-Path $InstallDir 'ssdownload.install'), 'SSDownload 0.0.1')
+    Set-ItemProperty -LiteralPath $UninstallKey -Name DisplayVersion -Value '0.0.1'
+}
+# The path and hash of every installed file, and the version Windows lists.
+function Get-InstalledState {
+    $files = Get-ChildItem -LiteralPath $InstallDir -Recurse -File | Sort-Object FullName |
+        ForEach-Object { "$($_.FullName) $((Get-FileHash -LiteralPath $_.FullName).Hash)" }
+    return (@($files) + (Get-ItemProperty -LiteralPath $UninstallKey).DisplayVersion) -join "`n"
+}
+# Returns the exit code of a Setup that runs while a program reads the installed file $Name, for
+# $Seconds or, with 0, until Setup has ended.
+function Invoke-SetupWhileRead([string]$Name, [int]$Seconds) {
+    $reader = [System.IO.File]::Open((Join-Path $InstallDir $Name), [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+    try {
+        $process = Start-Process -FilePath $Setup[0].FullName -ArgumentList '/S' -PassThru
+        $null = $process.Handle   # without it, the exit code is lost
+        if ($Seconds) {
+            Start-Sleep -Seconds $Seconds
+            $reader.Dispose()
+        }
+        $process.WaitForExit()
+        return $process.ExitCode
+    }
+    finally { $reader.Dispose() }
+}
+# Setup replaces all files or none, also while a program reads one of them.
+function Test-SetupWhileRead([string]$Name) {
+    $current = Get-InstalledState
+    Set-EarlierVersion
+    $earlier = Get-InstalledState
+    Assert-True ((Invoke-SetupWhileRead $Name 0) -eq 2) "Setup stops while $Name stays in use"
+    Assert-True ((Get-InstalledState) -eq $earlier) 'the earlier version is still complete'
+    Assert-True ((Invoke-SetupWhileRead $Name 8) -eq 0) "Setup waits until $Name is free"
+    Assert-True ((Get-InstalledState) -eq $current) 'the new version is complete'
+}
 
 Assert-True ((Invoke-Program $Setup[0].FullName '/S') -eq 0) 'Setup installs silently'
 foreach ($name in 'ssdownload.exe', 'ssdownload-cli.exe', 'Uninstall.exe', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt', 'browser\chromium\manifest.json', 'browser\firefox\manifest.json') {
@@ -67,6 +108,9 @@ $app = Start-OnProfile1
 Assert-True ((Invoke-Program $Setup[0].FullName '/S') -eq 0) 'Setup installs over the installed copy'
 Assert-True $app.HasExited 'Setup closed the program that ran on the other profile'
 Assert-True ((Get-RegisteredProfile) -eq $Profile1) 'the upgrade keeps the registered profile'
+
+Test-SetupWhileRead 'browser\chromium\background.js'
+Test-SetupWhileRead 'README.md'
 
 # With `_?=` the uninstaller runs in place, so its exit code can be read; it then cannot delete
 # itself and its folder.
