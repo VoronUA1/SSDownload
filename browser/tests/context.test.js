@@ -684,7 +684,10 @@ test("page observer reports bounded HLS relations and its worker/MSE observation
     {url:"https://cdn.example/path/segment-1.m4s",role:"segment"}
   ]);
   await vm.runInContext('new Response("<MPD></MPD>","https://cdn.example/path/master.mpd","application/dash+xml").text()',context);
-  const dash=posted.find(message=>message.channel==="ssdownload-observed-manifest" && message.kind==="dash");
+  await vm.runInContext('new Response("<html>Not found</html>","https://cdn.example/path/gone.mpd","text/html").text()',context);
+  await vm.runInContext('new Response("....moof","https://cdn.example/path/part-1.m4s","application/dash+xml").text()',context);
+  const [dash,...noManifest]=posted.filter(message=>message.channel==="ssdownload-observed-manifest" && message.kind==="dash");
+  assert.deepEqual(noManifest,[],"an address or a media type alone makes no manifest");
   assert.deepEqual(JSON.parse(JSON.stringify(dash.relations)),[
     {url:"https://cdn.example/path/media/",role:"variant"},
     {url:"https://cdn.example/path/media/audio/main.m4a",role:"audio"},
@@ -888,6 +891,7 @@ test("content discovery tells ad boxes from ordinary wrappers and reports hidden
   const ordinary=["lead-wrapper","head-wrapper","download-container","upload-slot","vjs-adaptive"].map(box=>makeMedia({title:"Ad Astra",box}));
   const titleOnly=makeMedia({title:"Advertisement"});
   const hiddenAdFrame={src:"https://imasdk.googleapis.com/player/bridge",getAttribute(n){return this[n]||null;},getBoundingClientRect(){return {width:0,height:0};},checkVisibility(){return false;}};
+  const shownAdFrame={...hiddenAdFrame,src:"https://s0.2mdn.net/creative/video/index.html",getBoundingClientRect(){return {width:300,height:250};},checkVisibility(){return true;}};
   const audioIframe={title:"Song",src:"https://embed.example/player/audio",getAttribute(n){return this[n]||null;},getBoundingClientRect(){return {width:300,height:40};},checkVisibility(){return true;}};
   const adUiBox={id:"",className:"videoAdUiActionCta",getBoundingClientRect(){return {width:400,height:200};},checkVisibility(){return true;}};
   let containers=[adUiBox];
@@ -897,7 +901,7 @@ test("content discovery tells ad boxes from ordinary wrappers and reports hidden
   const document={baseURI:"https://site.example/watch",documentElement:{},title:"Page",querySelector(){return null;},
     querySelectorAll(selector){
       if(selector==="video, audio")return [adTitleVideo,adSlotVideo,mainVideo,titleOnly,...ordinary];
-      if(selector==="iframe")return [hiddenIframe,hiddenIframe,hiddenAdFrame,adIframe,realIframe,audioIframe];
+      if(selector==="iframe")return [hiddenIframe,hiddenIframe,hiddenAdFrame,shownAdFrame,adIframe,realIframe,audioIframe];
       if(selector.includes('[class*="player"'))return containers;
       return [];
     },addEventListener(){}};

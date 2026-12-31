@@ -172,9 +172,9 @@ function collectPlayerSignals(containers = queryMediaRoots(PLAYER_CONTAINER_SELE
     const url = absoluteUrl(String(declared));
     // An unloaded placeholder (about:blank, srcdoc, javascript:) and a MediaSource
     // address name no document to resolve, so neither is an embed candidate.
-    if (!url || url.startsWith("blob:") || seen.has(url) || !PLAYER_SIGNAL_PATTERN.test(url)) continue;
+    if (!url || url.startsWith("blob:") || seen.has(url) || !PLAYER_SIGNAL_PATTERN.test(url) || AD_ADDRESS.test(url)) continue;
     if (!showsPlayer(node)) {
-      if (hiddenEmbeds.length < 4 && !hiddenEmbeds.includes(url) && !AD_ADDRESS.test(url)) hiddenEmbeds.push(url);
+      if (hiddenEmbeds.length < 4 && !hiddenEmbeds.includes(url)) hiddenEmbeds.push(url);
       continue;
     }
     seen.add(url);

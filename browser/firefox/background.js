@@ -423,12 +423,10 @@ function classify(url, type) {
   if (!parsed) return null;
   const path = parsed.pathname.toLowerCase();
   const mime = String(type || "").toLowerCase();
-  if (isHlsMime(mime)) return { kind: "hls", label: t("kindHls") };
-  if (isDashMime(mime)) return { kind: "dash", label: t("kindDash") };
+  // Some servers give the segments of a stream the media type of its manifest.
   if (technicalResource(url, mime)) return null;
-  if (/\.(ts|m4s|cmfv|cmfa)$/.test(path) || /(?:^|[\/_-])(?:init|segment|frag(?:ment)?)[-_.0-9]*\.(mp4|m4v|m4a)$/.test(path) || mime === "video/mp2t") return null;
-  if (!nonHlsMime(mime) && /\.m3u8(?:$|[?#])/.test(url.toLowerCase())) return { kind: "hls", label: t("kindHls") };
-  if (!nonDashMime(mime) && /\.mpd(?:$|[?#])/.test(url.toLowerCase())) return { kind: "dash", label: t("kindDash") };
+  if (isHlsMime(mime) || (!nonHlsMime(mime) && /\.m3u8(?:$|[?#])/.test(url.toLowerCase()))) return { kind: "hls", label: t("kindHls") };
+  if (isDashMime(mime) || (!nonDashMime(mime) && /\.mpd(?:$|[?#])/.test(url.toLowerCase()))) return { kind: "dash", label: t("kindDash") };
   if (mime.startsWith("video/") || /\.(mp4|m4v|webm|mov|mkv)(?:$|[?#])/.test(url.toLowerCase())) return { kind: "video", label: mime || t("kindVideo") };
   if (mime.startsWith("audio/") || /\.(mp3|m4a|aac|ogg|opus|flac|wav)(?:$|[?#])/.test(url.toLowerCase())) return { kind: "audio", label: mime || t("kindAudio") };
   if (/\.(zip|rar|7z|pdf|exe|msi|iso|dmg|apk|epub|docx?|xlsx?|pptx?|csv|txt)$/.test(path) || /^(application\/(pdf|zip|x-7z-compressed|x-rar-compressed|octet-stream|vnd\.openxmlformats-officedocument.*))$/.test(mime)) return {kind:"file",label:t("kindFile")};
@@ -978,7 +976,7 @@ function publicSource(tabId,item) {
   if(latestSubFrame) add(latestSubFrame,"root",latestSubFrame.headers,true);
   chain.sort((a,b)=>Number(a.role!=="root")-Number(b.role!=="root") || a.observedAt-b.observedAt);
   while(chain.length>64 || JSON.stringify(chain).length>65536) chain.pop();
-  let own=chain.find(value=>value.role==="root" && value.url===item.url);
+  let own=chain.find(value=>value.role==="root" && withoutHash(value.url)===withoutHash(item.url));
   if(!own) {
     const observedAt=Number(item.requestContext?.observedAt||item.lastSeen||Date.now());
     own={version:1,requestId:String(item.requestContext?.requestId||""),url:item.url,frameId:item.frameId,
@@ -1010,7 +1008,7 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
   if(requestContext && requestContext.url===details.url) { requestContext.status=details.statusCode; requestContext.contentType=[401,403].includes(details.statusCode)?"":mime; requestContext.role=relatedRole(details.tabId,details.frameId,details.url)||requestContext.role; }
   const sizeHeader=(details.responseHeaders||[]).find(header=>header.name.toLowerCase()==="content-length");
   const size=Number(sizeHeader?.value);
-  if ((!(isHlsMime(mime) || isDashMime(mime)) && technicalResource(details.url, mime)) || ["init","segment"].includes(relatedRole(details.tabId,details.frameId,details.url))) return;
+  if (technicalResource(details.url, mime) || ["init","segment"].includes(relatedRole(details.tabId,details.frameId,details.url))) return;
   if (details.statusCode < 200 || details.statusCode >= 300) return;
   const suggested = dispositionFilename(details.responseHeaders);
   let classification = classify(details.url, mime) || (suggested && safeUrl(details.url) ? {kind:"file",label:t("kindFile")} : null);
@@ -2234,7 +2232,10 @@ async function handleContentMessage(message, sender) {
       const playerOwnsSource=!!sourcePlayer && sourcePlayer.urls.includes(sourceUrl);
       // A player that loads the address itself is stronger evidence than a mislabelled answer.
       const effectiveType = source.contentType || (!playerOwnsSource && observedContentType) || "";
-      const classification = classify(sourceUrl, effectiveType) || (source.kind === "file" && safeUrl(sourceUrl) ? {kind:"file",label:t("kindFile")} : null);
+      // The page observer read the text of this address and found a manifest, whatever its extension says.
+      const read = message.event !== "manifest" ? null : isHlsMime(effectiveType) ? { kind: "hls", label: t("kindHls") }
+        : isDashMime(effectiveType) ? { kind: "dash", label: t("kindDash") } : null;
+      const classification = read || classify(sourceUrl, effectiveType) || (source.kind === "file" && safeUrl(sourceUrl) ? {kind:"file",label:t("kindFile")} : null);
       if (classification) {
         if(!playerOwnsSource && !observed.requestContext && source.kind!=="file") continue;
         record(tabId, {
