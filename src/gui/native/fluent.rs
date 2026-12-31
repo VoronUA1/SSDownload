@@ -2502,22 +2502,23 @@ pub(super) const fn wizard_label_gap(modern: bool) -> i32 {
 /// and Modern's command bar or Classic's button row. Modern's error line
 /// sits in the content's bottom padding.
 pub(super) const fn wizard_content_height(intro_lines: i32, extra_lines: i32, modern: bool) -> i32 {
-    let (top, bottom) = if modern {
-        (ADD_TOP, ADD_PAD + ADD_FOOTER)
-    } else {
-        // Classic's error line ends 9 epx above its button row.
-        (
-            DIALOG_MARGIN,
-            ADD_GROUP_GAP + ADD_LABEL + 9 + DIALOG_ROW + DIALOG_MARGIN,
-        )
-    };
+    let top = if modern { ADD_TOP } else { DIALOG_MARGIN };
     let gap = wizard_label_gap(modern);
     top + ADD_LABEL * intro_lines
         + gap
         + WIZARD_CARD
         + 2 * (DIALOG_GAP + ADD_LABEL + gap + WIZARD_CARD)
         + CARD_LINE * extra_lines
-        + bottom
+        + wizard_bottom(modern)
+}
+/// What both pages of the wizard keep under their rows for the error line and the buttons.
+pub(super) const fn wizard_bottom(modern: bool) -> i32 {
+    if modern {
+        ADD_PAD + ADD_FOOTER
+    } else {
+        // Classic's error line ends 9 epx above its button row.
+        ADD_GROUP_GAP + ADD_LABEL + 9 + DIALOG_ROW + DIALOG_MARGIN
+    }
 }
 /// Space between an input frame and the text field inside it: left, right
 /// (a multiline field keeps its scroll bar inside the frame), and top for a
@@ -3132,6 +3133,15 @@ unsafe fn modern_form(kind: &DialogKind) -> ModernForm {
             primary: ID_WIZARD_START,
             card_buttons: &[],
             hint: f.note,
+        },
+        DialogKind::WizardTools(_) => ModernForm {
+            inputs: Vec::new(),
+            lists: vec![],
+            texts: Vec::new(),
+            buttons: &[ID_WIZARD_RETRY, D_CANCEL],
+            primary: D_CANCEL,
+            card_buttons: &[],
+            hint: null_mut(),
         },
         DialogKind::Tools(f) => ModernForm {
             inputs: Vec::new(),

@@ -152,9 +152,11 @@ fn the_theme_the_first_run_wizard_picks_builds_the_main_window() {
         use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_COMMAND};
         SendMessageW(wizard, WM_COMMAND, super::ID_WIZARD_MODERN as usize, 0);
         SendMessageW(wizard, WM_COMMAND, super::ID_WIZARD_START as usize, 0);
+        // The second page, which shows the install of the media tools.
+        SendMessageW(wizard, WM_COMMAND, super::D_CANCEL as usize, 0);
     }
     let (main_window, theme, seen, stuck) = first_start(pick_modern);
-    assert!(seen && !stuck, "the wizard came up and closed on Start");
+    assert!(seen && !stuck, "the wizard came up and closed");
     assert_eq!(main_window, Some(true), "the main window is built");
     assert!(theme, "in the Modern theme the wizard picked");
 }
@@ -167,10 +169,17 @@ fn a_quit_request_closes_the_first_run_wizard_and_builds_no_main_window() {
         let dialog = GetWindowLongPtrW(wizard, GWLP_USERDATA) as *const super::DialogUi;
         (*dialog).app.dispatch(crate::model::Action::Quit).unwrap();
     }
-    let (main_window, _, seen, stuck) = first_start(quit);
-    assert!(seen, "the wizard came up");
-    assert!(!stuck, "the quit request closed it");
-    assert_eq!(main_window, None, "no main window is built");
+    unsafe fn quit_on_the_second_page(wizard: super::HWND) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_COMMAND};
+        SendMessageW(wizard, WM_COMMAND, super::ID_WIZARD_START as usize, 0);
+        quit(wizard);
+    }
+    for step in [quit, quit_on_the_second_page] {
+        let (main_window, _, seen, stuck) = first_start(step);
+        assert!(seen, "the wizard came up");
+        assert!(!stuck, "the quit request closed it");
+        assert_eq!(main_window, None, "no main window is built");
+    }
 }
 
 #[test]
@@ -2214,6 +2223,7 @@ fn the_texts_that_state_a_count_are_worded_for_one_and_for_several_in_every_lang
 mod dialogs;
 mod main_window;
 mod takeover;
+mod wizard_tools;
 
 mod window_placement {
     use super::on_private_desktop;
@@ -5705,6 +5715,60 @@ fn sync_kind() -> super::DialogKind {
     })
 }
 
+/// The wizard's second page. Until a test gives it a state it shows a failed install.
+fn wizard_tools_kind() -> super::DialogKind {
+    super::DialogKind::WizardTools(super::WizardToolsFields::new(None))
+}
+
+/// Shows the wizard's second page as it is with a running install at `progress`, one that has
+/// failed for the reason `error`, or neither: a finished one.
+fn show_tools_install(
+    dialog: &HiddenDialog,
+    progress: Option<crate::model::ToolProgress>,
+    error: Option<String>,
+) {
+    let mut snapshot = dialog.app().snapshot();
+    snapshot.installing_tools = progress.is_some();
+    for tool in &mut snapshot.tools {
+        tool.installed = error.is_none();
+    }
+    snapshot.tool_progress = progress;
+    snapshot.tools_error = error;
+    unsafe {
+        let super::DialogKind::WizardTools(f) = &mut (*dialog.raw).kind else {
+            unreachable!()
+        };
+        super::refresh_wizard_tools(&*dialog.raw, f, &snapshot);
+    }
+}
+
+/// A download that goes on after its connection was lost, the longest step an install shows.
+fn tools_install_running(dialog: &HiddenDialog) {
+    let progress = crate::model::ToolProgress {
+        name: crate::tools::component_title("yt-dlp"),
+        message: crate::i18n::ui(
+            "Bağlantı kesildi; indirme kaldığı yerden sürdürülüyor",
+            "Connection lost; resuming the download",
+        )
+        .into(),
+        downloaded: 45,
+        total: Some(100),
+    };
+    show_tools_install(dialog, Some(progress), None);
+}
+
+fn tools_install_failed(dialog: &HiddenDialog) {
+    let error = crate::i18n::ui_format!(
+        "Video ve ses desteği: {error:#}",
+        "Video and audio support: {error:#}",
+        error = crate::i18n::ui(
+            "Kurulu medya bileşenlerinin bütünlüğü doğrulanamadı; uygulama bunları yeniden indirir",
+            "The integrity of the installed media components could not be verified; the app downloads them again",
+        )
+    );
+    show_tools_install(dialog, None, Some(error));
+}
+
 fn wizard_kind(simple: bool) -> super::DialogKind {
     use std::ptr::null_mut;
     super::DialogKind::Wizard(super::WizardFields {
@@ -6614,6 +6678,12 @@ fn the_error_line_of_every_dialog_has_its_own_space() {
             Box::new(|| wizard_kind(false)),
             WIZARD_WIDTH,
             wizard_height,
+        ),
+        (
+            "wizard, media tools",
+            Box::new(wizard_tools_kind),
+            WIZARD_WIDTH,
+            super::wizard_tools_window_height(super::modern()),
         ),
         (
             "new download",
@@ -7530,10 +7600,10 @@ unsafe fn commit_row_problems(
 #[test]
 fn the_commit_row_of_every_dialog_follows_the_windows_order() {
     use super::{
-        add_window_height, settings_logical_height, settings_width, DialogKind, C_SCAN, D_ADD_OK,
-        D_CANCEL, E_CLOSE, ID_WIZARD_START, J_CLOSE, K_ADD, L_ADD, L_SAVE, M_MP3, M_QUEUE,
-        RENAME_LOGICAL_HEIGHT, RN_OK, R_SAVE, SETTINGS_FRAME, SPEED_LOGICAL_HEIGHT, SP_OK, S_OK,
-        Y_SAVE,
+        add_window_height, settings_logical_height, settings_width, wizard_tools_window_height,
+        DialogKind, C_SCAN, D_ADD_OK, D_CANCEL, E_CLOSE, ID_WIZARD_RETRY, ID_WIZARD_START, J_CLOSE,
+        K_ADD, L_ADD, L_SAVE, M_MP3, M_QUEUE, RENAME_LOGICAL_HEIGHT, RN_OK, R_SAVE, SETTINGS_FRAME,
+        SPEED_LOGICAL_HEIGHT, SP_OK, S_OK, Y_SAVE,
     };
     use crate::model::UiMode;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -7619,6 +7689,22 @@ fn the_commit_row_of_every_dialog_follows_the_windows_order() {
                 (Some(ID_WIZARD_START), D_CANCEL),
                 Some(ID_WIZARD_START),
                 nothing,
+            ),
+            case(
+                "wizard, media tools",
+                wizard_tools_kind,
+                (576, wizard_tools_window_height(in_modern)),
+                (None, D_CANCEL),
+                Some(D_CANCEL),
+                tools_install_running,
+            ),
+            case(
+                "wizard, media tools failed",
+                wizard_tools_kind,
+                (576, wizard_tools_window_height(in_modern)),
+                (Some(ID_WIZARD_RETRY), D_CANCEL),
+                Some(D_CANCEL),
+                tools_install_failed,
             ),
             case(
                 "new download",
@@ -10788,8 +10874,9 @@ mod text_fit {
     use super::{
         add_kind, answer_alert, crawler_kind, events_kind, job_log_kind, logins_kind, media_kind,
         on_private_desktop, page_links_kind, press_escape, progress_kind, queues_kind, rename_kind,
-        rules_kind, settings_kind, speed_kind, sync_kind, tools_kind, with_common_controls_6,
-        wizard_kind, HiddenDialog,
+        rules_kind, settings_kind, show_tools_install, speed_kind, sync_kind, tools_install_failed,
+        tools_install_running, tools_kind, with_common_controls_6, wizard_kind, wizard_tools_kind,
+        HiddenDialog,
     };
     use crate::gui::native;
     use crate::model::UiMode;
@@ -10941,6 +11028,13 @@ mod text_fit {
                 nothing,
             ),
             case(
+                "wizard, media tools failed",
+                wizard_tools_kind,
+                native::WIZARD_WIDTH,
+                native::wizard_tools_window_height(modern),
+                tools_install_failed,
+            ),
+            case(
                 "new download",
                 add_kind,
                 620,
@@ -11045,6 +11139,29 @@ mod text_fit {
                 |d| job_view_with(d, crate::i18n::ui("Yeniden dene", "Retry")),
             ),
         ]
+    }
+
+    /// `cases` and the states of the wizard's second page that have one button, for the tests that
+    /// do not Tab from one control to the next.
+    fn cases_of_any_button_count() -> Vec<Case> {
+        type State = (&'static str, fn(&HiddenDialog));
+        let states: [State; 2] = [
+            ("wizard, media tools", tools_install_running),
+            ("wizard, media tools ready", |d| {
+                show_tools_install(d, None, None)
+            }),
+        ];
+        let page = |(name, prepare)| Case {
+            name,
+            make: wizard_tools_kind,
+            width: native::WIZARD_WIDTH,
+            height: native::wizard_tools_window_height(native::modern()),
+            prepare,
+        };
+        cases()
+            .into_iter()
+            .chain(states.into_iter().map(page))
+            .collect()
     }
 
     /// A visible control with its rectangle on the screen and the part of it
@@ -11516,7 +11633,7 @@ mod text_fit {
                 for (dark, dpi) in [(false, 96), (true, 96), (false, 144)] {
                     let found = in_theme(info.code, modern, || {
                         let mut found = Vec::new();
-                        for case in cases() {
+                        for case in cases_of_any_button_count() {
                             let dialog = dialog(&case, dark);
                             if dpi != 96 {
                                 unsafe { at_dpi(&dialog, &case, dpi) };
@@ -11570,7 +11687,7 @@ mod text_fit {
             for info in crate::i18n::LANGUAGES.iter() {
                 let found = in_theme(info.code, modern, || {
                     let mut found = Vec::new();
-                    for case in cases().into_iter().filter(can_be_short) {
+                    for case in cases_of_any_button_count().into_iter().filter(can_be_short) {
                         let tall = dialog(&case, false);
                         (case.prepare)(&tall);
                         let short_case = Case {
@@ -12120,7 +12237,7 @@ mod text_fit {
         for_each_theme(|modern| {
             let found = in_theme("ar", modern, || {
                 let mut found = Vec::new();
-                for case in cases() {
+                for case in cases_of_any_button_count() {
                     let dialog = dialog(&case, false);
                     (case.prepare)(&dialog);
                     unsafe {

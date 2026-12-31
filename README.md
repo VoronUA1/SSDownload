@@ -41,7 +41,7 @@
 
 1. Download **`SSDownload-<version>-Setup.exe`** (or the portable ZIP) from the [latest release](https://github.com/isolmaz/SSDownload/releases/latest) and run it. No administrator rights are needed. Package managers work too: `winget install isolmaz.SSDownload` runs the same Setup (a release reaches winget a few days later, after Microsoft's review), and `scoop bucket add isolmaz https://github.com/isolmaz/scoop-bucket` followed by `scoop install isolmaz/ssdownload` installs the portable copy.
 2. The installer adds the browser extension to Chrome and Edge. The next time you open the browser, click **Enable extension** on its "New extension added" notice. No notice? Add it from the [Chrome Web Store](https://chromewebstore.google.com/detail/hgndggnlfpnflkmnbddmcnfniamckham), or use **Tools → Browser setup** to load the bundled copy without the store. In Firefox, add it from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/ssdownload/); the app registers the connection to Firefox.
-3. On its first start the app downloads media support (yt-dlp, FFmpeg, Deno), each file verified against its published SHA-256.
+3. On its first start the app downloads media support (yt-dlp, FFmpeg, Deno), each file verified against its published SHA-256. The setup wizard shows the progress, and you can go on while it runs.
 
 The builds are not code-signed yet, so SmartScreen may warn on first run. The release page lists the SHA-256 of every file. Installed copies update themselves after you accept the signed update.
 

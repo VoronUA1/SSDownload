@@ -151,6 +151,10 @@ pub(super) unsafe fn name_unlabelled_fields(dlg: &DialogUi) {
             f.list,
             crate::i18n::ui("Bulunan adaylar", "Found candidates"),
         )]),
+        DialogKind::WizardTools(f) => set_accessible_names(&[(
+            f.bar,
+            crate::i18n::ui("Medya bileşenleri", "Media components"),
+        )]),
         _ => {}
     }
 }
@@ -287,6 +291,7 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 SetTimer(dlg.hwnd, TIMER_DIALOG, 300, None);
             }
         }
+        DialogKind::WizardTools(f) => create_wizard_tools(dlg.hwnd, dlg.font, dlg.dpi, f),
         DialogKind::Add(f) => {
             dialog_label(
                 dlg.hwnd,
