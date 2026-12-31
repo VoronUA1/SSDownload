@@ -1736,7 +1736,11 @@ unsafe fn remember_site_choice(app: &App, f: &MediaFields, request: &AddRequest)
             .push(crate::model::SiteMediaDefault {
                 host: f.host.clone(),
                 height: request.exact_height,
-                container: request.container.clone().unwrap_or_default(),
+                container: match &request.container {
+                    // MKV took the place of MP4 for this one video only.
+                    Some(_) if f.mkv_for_mp4 => "mp4".into(),
+                    container => container.clone().unwrap_or_default(),
+                },
                 audio_only: request.kind == DownloadKind::Audio,
                 auto: true,
             });
