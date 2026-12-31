@@ -8660,6 +8660,9 @@ struct MediaFields {
     size: HWND,
     subtitle_values: Vec<SubtitleTrack>,
     external_values: Vec<ExternalSubtitle>,
+    /// Whether the embedded subtitle the picker selects by itself gave way to an external one the
+    /// user added.
+    subtitle_gave_way: bool,
     loaded_title: String,
     /// Whether `populate_media` has filled these controls from this dialog's
     /// analysis; the queue button is offered only for the selection on screen.
@@ -10084,6 +10087,7 @@ unsafe fn show_media_picker(
                 size: null_mut(),
                 subtitle_values: Vec::new(),
                 external_values: base.external_subtitles.clone(),
+                subtitle_gave_way: false,
                 loaded_title: String::new(),
                 populated: false,
                 inspect_generation,

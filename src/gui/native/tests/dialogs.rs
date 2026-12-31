@@ -969,6 +969,60 @@ fn an_external_subtitle_is_listed_by_its_language_and_its_label_or_address() {
 }
 
 #[test]
+fn the_preselected_subtitle_comes_back_once_the_added_ones_are_removed() {
+    in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
+        let info = with_embedded_subtitles(&["en", "tr"]);
+        let add = |f: &MediaFields, name: &str| {
+            set_text(f.external_url, &format!("https://files.example/{name}.vtt"));
+            set_text(f.external_language, "de");
+            command(dialog, ID_MEDIA_EXTERNAL_ADD);
+        };
+        let remove = |f: &MediaFields| {
+            SendMessageW(f.external_list, LB_SETCURSEL, 0, 0);
+            command(dialog, ID_MEDIA_EXTERNAL_REMOVE);
+        };
+        // What is selected when the user adds a subtitle and removes it, and the memory after.
+        for (selected, none) in [(Some(0), false), (Some(1), false), (None, true)] {
+            dialog.app().set_subtitle_none(false);
+            let f = load_prepared(dialog, &info, |_| {});
+            mark(f.subtitles, 0, selected == Some(0));
+            mark(f.subtitles, 1, selected == Some(1));
+            add(f, "added");
+            remove(f);
+            let left: Vec<usize> = selected.into_iter().collect();
+            assert_eq!(selected_list_indexes(f.subtitles), left, "{in_modern}");
+            let request = asked_for(dialog, f);
+            keep_media_choice(dialog.hwnd, dialog.app(), f, &request);
+            assert_eq!(
+                dialog.app().subtitle_none(),
+                none,
+                "modern {in_modern}: {selected:?}"
+            );
+        }
+        // One of two leaves the other in the download.
+        let f = load_prepared(dialog, &info, |_| {});
+        add(f, "first");
+        add(f, "second");
+        remove(f);
+        let second = "https://files.example/second.vtt";
+        assert_eq!(subtitles_asked_for(dialog, f), subtitles(&[], &[second]));
+        remove(f);
+        assert_eq!(subtitles_asked_for(dialog, f), subtitles(&["en"], &[]));
+        // Added before the analysis loaded, so that nothing was preselected beside it.
+        let DialogKind::Media(f) = &mut (*dialog.raw).kind else {
+            unreachable!()
+        };
+        f.populated = false;
+        f.subtitle_values.clear();
+        SendMessageW(f.subtitles, LB_RESETCONTENT, 0, 0);
+        add(f, "early");
+        let f = load_prepared(dialog, &info, |_| {});
+        remove(f);
+        assert_eq!(subtitles_asked_for(dialog, f), subtitles(&["en"], &[]));
+    });
+}
+
+#[test]
 fn only_the_user_s_own_choice_of_no_subtitles_is_remembered() {
     let untouched: unsafe fn(&HiddenDialog, &MediaFields) = |_, _| {};
     let as_playlist: unsafe fn(&HiddenDialog, &MediaFields) =
