@@ -159,12 +159,23 @@
     if (/mpegurl|dash\+xml|\.(?:m3u8|mpd)(?:$|[?#])/i.test(`${type} ${url}`)) return true;
     return looksLikeTextManifest(value);
   }
+  function observeBlob(blob, url, type) {
+    if (!enabled || !url || !blob || typeof blob.arrayBuffer !== "function") return;
+    if (!(blob.size > 0 && blob.size <= LIMIT)) return;
+    const blobType = type || blob.type || "";
+    blob.arrayBuffer().then(buf => {
+      try {
+        if (shouldDecodeBytes(buf, blobType, url)) observe(new TextDecoder().decode(buf), url, blobType);
+      } catch (_) {}
+    }).catch(() => {});
+  }
   function responseWrapper(method, original) {
     return new Proxy(original, {apply(target, response, args) {
       return Reflect.apply(target, response, args).then(value => {
         try {
           const type=response.headers.get("content-type") || "";
           if (method === "text") observe(value, response.url, type);
+          else if (method === "blob") observeBlob(value, response.url, type);
           else if (shouldDecodeBytes(value, type, response.url)) observe(new TextDecoder().decode(value), response.url, type);
         } catch (_) {}
         return value;
@@ -177,6 +188,7 @@
         try {
           const type=request.getResponseHeader("content-type") || "";
           if (!request.responseType || request.responseType === "text") observe(request.responseText, request.responseURL, type);
+          else if (request.responseType === "blob") observeBlob(request.response, request.responseURL, type);
           else if (request.responseType === "arraybuffer" && shouldDecodeBytes(request.response, type, request.responseURL)) observe(new TextDecoder().decode(request.response), request.responseURL, type);
         } catch (_) {}
       };
@@ -190,7 +202,7 @@
     if (!next && !wrappers) return;
     if (next) {
       wrappers = {};
-      for (const method of ["text", "arrayBuffer", "bytes"]) {
+      for (const method of ["text", "arrayBuffer", "bytes", "blob"]) {
         if (typeof Response.prototype[method] !== "function") continue;
         originals[method] = Response.prototype[method];
         wrappers[method] = responseWrapper(method, originals[method]);
@@ -199,7 +211,7 @@
       originals.send = XMLHttpRequest.prototype.send;
       wrappers.send = sendWrapper(originals.send);
       try { XMLHttpRequest.prototype.send = wrappers.send; } catch (_) {}
-      capabilities.pageFetchConsumed = ["text", "arrayBuffer", "bytes"].some(method => wrappers[method] && Response.prototype[method] === wrappers[method]);
+      capabilities.pageFetchConsumed = ["text", "arrayBuffer", "bytes", "blob"].some(method => wrappers[method] && Response.prototype[method] === wrappers[method]);
       capabilities.pageXhrConsumed = XMLHttpRequest.prototype.send === wrappers.send;
       installed = true;
     } else {

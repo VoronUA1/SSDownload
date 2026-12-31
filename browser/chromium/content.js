@@ -140,20 +140,35 @@ function queryMediaRoots(selector) {
 // of them reports nothing extra.
 const PLAYER_SIGNAL_PATTERN = /(?:^|[/.&?=_-])(?:player|jwplayer|hls|dplayer|plyr|videojs|preroll|embed|movie|video)(?:[/.&?=_-]|$)/i;
 const PLAYER_CONTAINER_SELECTOR = '[id*="player" i],[class*="player" i],[id*="video" i],[class*="video" i],[id*="movie" i],[class*="movie" i]';
+const AD_CONTAINER_MARKER = /(?:^|[\s_-])(?:ad|ads|advert|advertisement|reklam|ima)(?:$|[\s_-])|videoAdUi/i;
+function isPlayerContainer(node) {
+  const marker = `${node.id || ""} ${typeof node.className === "string" ? node.className : ""}`;
+  if (AD_CONTAINER_MARKER.test(marker) || node.checkVisibility?.() === false) return false;
+  const rect = node.getBoundingClientRect?.();
+  return !rect || (rect.width >= TILE_MIN_WIDTH && rect.height >= TILE_MIN_VIDEO_HEIGHT);
+}
 function collectPlayerSignals(containers = queryMediaRoots(PLAYER_CONTAINER_SELECTOR)) {
+  if (!topLevelDocument() && typeof innerWidth === "number" && typeof innerHeight === "number"
+    && (innerWidth < TILE_MIN_WIDTH || innerHeight < TILE_MIN_VIDEO_HEIGHT)) {
+    return {embeds: [], containers: false, playerScripts: false};
+  }
   const embeds = [], seen = new Set();
   for (const node of queryMediaRoots("iframe")) {
     if (embeds.length >= 4) break;
+    const rect = node.getBoundingClientRect?.();
+    if ((rect && (rect.width < TILE_MIN_WIDTH || rect.height < TILE_MIN_VIDEO_HEIGHT)) || node.checkVisibility?.() === false) continue;
+    const title = String(node.title || node.getAttribute?.("title") || "").trim().slice(0, 120);
+    if (/^(?:advertisement|reklam)$/i.test(title)) continue;
     const declared = node.getAttribute?.("src") || node.src || node.getAttribute?.("data-src") || node.getAttribute?.("data-lazy-src") || "";
     const url = absoluteUrl(String(declared));
     // An unloaded placeholder (about:blank, srcdoc, javascript:) and a MediaSource
     // address name no document to resolve, so neither is an embed candidate.
     if (!url || url.startsWith("blob:") || seen.has(url) || !PLAYER_SIGNAL_PATTERN.test(url)) continue;
     seen.add(url);
-    embeds.push({url, title: String(node.title || node.getAttribute?.("title") || "").trim().slice(0, 120)});
+    embeds.push({url, title});
   }
   const playerScripts = queryMediaRoots("script[src]").some(node => PLAYER_SIGNAL_PATTERN.test(absoluteUrl(String(node.src || node.getAttribute?.("src") || ""))));
-  return {embeds, containers:containers.length>0, playerScripts};
+  return {embeds, containers:containers.some(isPlayerContainer), playerScripts};
 }
 function pageUrl() { return /^https?:/.test(location.href) ? location.href : /^https?:/.test(document.baseURI) ? document.baseURI : document.referrer; }
 function pageTitle() {
@@ -369,14 +384,16 @@ function players(found = queryMediaRoots("video, audio")) {
     const current = media.currentSrc || media.src || "";
     const identity=playerIdentity(media);
     const rect = media.getBoundingClientRect?.();
-    const description = `${media.id || ""} ${media.className || ""} ${media.getAttribute("aria-label") || ""}`;
+    const rawTitle = String(media.getAttribute("title") || "").trim();
+    const description = `${media.id || ""} ${media.className || ""} ${media.getAttribute("aria-label") || ""} ${rawTitle}`;
     const link=media.closest?.('a[href]');
     let promotionalLink=false;
     try { promotionalLink=!!link && (/sponsored/i.test(link.rel) || (/nofollow/i.test(link.rel) && link.target==="_blank" && new URL(link.href).origin!==new URL(pageUrl()).origin)); } catch (_) {}
     const adSignals=[];
     if (/(?:^|[\s_-])(ad|advert|advertisement|reklam)(?:$|[\s_-])/i.test(description)) adSignals.push("player-identity");
-    if (media.closest?.('[data-ad], [data-ad-slot], [aria-label="Advertisement"], [aria-label="Reklam"]')) adSignals.push("ad-container");
-    if (/(?:^|[/?&._-])(?:doubleclick|adserver|advertisement)(?:[/?&._=-]|$)/i.test(current)) adSignals.push("request-host");
+    if (/^(?:ad|advert|advertisement|reklam)$/i.test(rawTitle)) adSignals.push("ad-title");
+    if (media.closest?.('[data-ad], [data-ad-slot], [aria-label="Advertisement"], [aria-label="Reklam"], [class*="ad-container" i], [id*="ad-container" i], [class*="ad-slot" i], [class*="ad-wrapper" i], [class*="ima-slot" i], [class*="video-ads" i], [class*="vjs-ad" i]')) adSignals.push("ad-container");
+    if (/(?:^|[/?&._-])(?:doubleclick|adserver|advertisement|dclk_video_ads|web_video_ads|2mdn|googlesyndication|imasdk)(?:[/?&._=-]|$)/i.test(current)) adSignals.push("request-host");
     if (promotionalLink) adSignals.push("promotional-link");
     if (media.autoplay && media.loop && (media.muted || media.defaultMuted)) adSignals.push("playback-pattern");
     if (hasSkipAdControl(media)) adSignals.push("skip-control");
