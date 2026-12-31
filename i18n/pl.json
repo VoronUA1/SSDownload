@@ -277,7 +277,7 @@
   "Dry run: the installation was not started.": "Próba na sucho: instalacja nie została rozpoczęta.",
   "Dry run: the installation was not started. The verified Setup file was moved to this folder:\n{0}": "Próba na sucho: nie uruchomiono instalacji. Zweryfikowany plik instalatora przeniesiono do tego folderu:\n{0}",
   "E&xit": "Zakoń&cz",
-  "Embedded and external subtitles cannot be mixed in one request.": "Nie można mieszać napisów osadzonych i zewnętrznych w jednym żądaniu.",
+  "Clear the embedded subtitles or remove the external ones; one download cannot take both.": "Odznacz napisy osadzone lub usuń zewnętrzne; nie można pobrać obu naraz.",
   "Embedded subtitles (Ctrl/Shift, multiple):": "Osadzone napisy (Ctrl/Shift, wiele):",
   "Enable experimental browser transfer: memory and integrity limits apply to large files": "Włącz eksperymentalny transfer przez przeglądarkę: dla dużych plików obowiązują limity pamięci i integralności",
   "End (HH:MM):": "Koniec (GG:MM):",

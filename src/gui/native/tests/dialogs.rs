@@ -773,6 +773,218 @@ fn a_subtitle_typed_in_the_picker_and_not_added_is_part_of_the_download() {
     });
 }
 
+/// The subtitle a page hands over with its video.
+fn page_subtitle() -> ExternalSubtitle {
+    ExternalSubtitle {
+        url: "https://files.example/page.vtt".into(),
+        language: "en".into(),
+        label: "English".into(),
+        kind: "subtitles".into(),
+        ..ExternalSubtitle::default()
+    }
+}
+
+/// An analysis with embedded subtitles in `languages`.
+fn with_embedded_subtitles(languages: &[&str]) -> MediaInfo {
+    let mut info = crate::media::mixed_codec_analysis();
+    info.subtitle_tracks = languages
+        .iter()
+        .map(|language| SubtitleTrack {
+            language: language.to_string(),
+            automatic: false,
+        })
+        .collect();
+    info
+}
+
+/// Loads `info` into a picker that `prepare` set up, at a quality the analysis lists.
+unsafe fn load_prepared<'a>(
+    dialog: &'a HiddenDialog,
+    info: &MediaInfo,
+    prepare: impl FnOnce(&mut MediaFields),
+) -> &'a MediaFields {
+    let DialogKind::Media(f) = &mut (*dialog.raw).kind else {
+        unreachable!()
+    };
+    prepare(f);
+    load(dialog, info);
+    let (f, avc) = picker(dialog, "137");
+    pick(dialog, M_FORMAT, avc);
+    f
+}
+
+/// Selects or clears the row `index` of a list that takes several, as a click does.
+unsafe fn mark(list: HWND, index: usize, selected: bool) {
+    SendMessageW(list, LB_SETSEL, selected as usize, index as isize);
+}
+
+/// The embedded languages and the external addresses of the request the picker makes, which the
+/// download has to accept. `None` when the picker refuses it.
+unsafe fn subtitles_asked_for(
+    dialog: &HiddenDialog,
+    f: &MediaFields,
+) -> Option<(Vec<String>, Vec<String>)> {
+    let request = media_request(dialog.hwnd, dialog.error_line(), dialog.app(), f)?;
+    crate::media::validate_options(&request).unwrap();
+    assert!(!crate::media::selected_formats(&request, &f.info).is_empty());
+    let tracks = request.subtitle_tracks.into_iter();
+    let embedded = request
+        .subtitle_languages
+        .into_iter()
+        .chain(tracks.map(|track| track.language));
+    let external = request.external_subtitles.into_iter();
+    Some((
+        embedded.collect(),
+        external.map(|value| value.url).collect(),
+    ))
+}
+
+/// What `subtitles_asked_for` answers for these subtitles.
+fn subtitles(embedded: &[&str], external: &[&str]) -> Option<(Vec<String>, Vec<String>)> {
+    let owned = |values: &[&str]| values.iter().map(|value| value.to_string()).collect();
+    Some((owned(embedded), owned(external)))
+}
+
+#[test]
+fn the_subtitles_the_picker_selects_by_itself_are_a_download_it_accepts() {
+    const PAGE: &str = "https://files.example/page.vtt";
+    in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
+        let both: &[&str] = &["en", "tr"];
+        // The embedded languages, whether the page hands a subtitle over, whether the last video
+        // was taken without subtitles, the language asked for before, and what is downloaded.
+        for (embedded, page, none, asked, expected) in [
+            (both, true, false, None, subtitles(&[], &[PAGE])),
+            (both, true, true, None, subtitles(&[], &[PAGE])),
+            (&[], true, false, None, subtitles(&[], &[PAGE])),
+            (both, false, false, None, subtitles(&["en"], &[])),
+            (both, false, false, Some("tr"), subtitles(&["tr"], &[])),
+            (both, false, true, None, subtitles(&[], &[])),
+            (&[], false, false, None, subtitles(&[], &[])),
+        ] {
+            let f = load_prepared(dialog, &with_embedded_subtitles(embedded), |f| {
+                f.external_values = page.then(page_subtitle).into_iter().collect();
+                f.subtitle_none = none;
+                f.base.subtitle_tracks = asked
+                    .map(|language: &str| SubtitleSelection {
+                        language: language.into(),
+                        automatic: false,
+                    })
+                    .into_iter()
+                    .collect();
+            });
+            assert_eq!(
+                subtitles_asked_for(dialog, f),
+                expected,
+                "modern {in_modern}: {embedded:?}, page {page}, none {none}, asked {asked:?}: {}",
+                text(dialog.error_line())
+            );
+        }
+    });
+}
+
+#[test]
+fn an_external_subtitle_the_user_adds_takes_the_place_of_the_preselected_one_only() {
+    const ADDED: &str = "https://files.example/added.vtt";
+    in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
+        let info = with_embedded_subtitles(&["en", "tr"]);
+        let add = |picked: Option<usize>| {
+            let f = load_prepared(dialog, &info, |f| f.external_values.clear());
+            if let Some(index) = picked {
+                mark(f.subtitles, 0, false);
+                mark(f.subtitles, index, true);
+            }
+            set_text(f.external_url, ADDED);
+            set_text(f.external_language, "de");
+            command(dialog, ID_MEDIA_EXTERNAL_ADD);
+            f
+        };
+        let f = add(None);
+        assert_eq!(
+            subtitles_asked_for(dialog, f),
+            subtitles(&[], &[ADDED]),
+            "modern {in_modern}"
+        );
+        // A subtitle the user picked stays selected, and the refusal says what to clear.
+        let f = add(Some(1));
+        assert_eq!(selected_list_indexes(f.subtitles), [1], "{in_modern}");
+        assert_eq!(subtitles_asked_for(dialog, f), None, "modern {in_modern}");
+        let refusal = text(dialog.error_line());
+        assert!(
+            refusal.contains("Clear the embedded") && refusal.contains("remove the external"),
+            "modern {in_modern}: {refusal}"
+        );
+        SendMessageW(f.external_list, LB_SETCURSEL, 0, 0);
+        command(dialog, ID_MEDIA_EXTERNAL_REMOVE);
+        assert_eq!(
+            subtitles_asked_for(dialog, f),
+            subtitles(&["tr"], &[]),
+            "modern {in_modern}"
+        );
+    });
+}
+
+#[test]
+fn a_playlist_takes_the_embedded_subtitle_whatever_the_page_handed_over() {
+    in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
+        let f = load_prepared(dialog, &with_embedded_subtitles(&["en", "tr"]), |f| {
+            f.external_values = vec![page_subtitle()];
+        });
+        mark(f.subtitles, 1, true);
+        set_text(f.playlist_items, "1-3");
+        assert_eq!(
+            subtitles_asked_for(dialog, f),
+            subtitles(&["tr"], &[]),
+            "modern {in_modern}: {}",
+            text(dialog.error_line())
+        );
+    });
+}
+
+#[test]
+fn separate_audio_for_a_quality_with_sound_is_refused_in_the_picker() {
+    in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
+        let mut info = crate::media::mixed_codec_analysis();
+        let silent = info.formats.iter().find(|format| format.id == "137");
+        let with_sound = MediaFormat {
+            id: "with-sound".into(),
+            audio_codec: Some("mp4a.40.2".into()),
+            ..silent.unwrap().clone()
+        };
+        info.formats.push(with_sound);
+        load(dialog, &info);
+        let (f, silent) = picker(dialog, "137");
+        let (_, with_sound) = picker(dialog, "with-sound");
+        let refused = || {
+            set_text(dialog.error_line(), "");
+            let request = media_request(dialog.hwnd, dialog.error_line(), dialog.app(), f);
+            if let Some(request) = &request {
+                assert!(!crate::media::selected_formats(request, &f.info).is_empty());
+            }
+            assert_eq!(request.is_none(), !text(dialog.error_line()).is_empty());
+            request.is_none()
+        };
+        let mut answers = Vec::new();
+        for tracks in 0..=2 {
+            if tracks > 0 {
+                mark(f.audio_tracks, tracks - 1, true);
+            }
+            for quality in [with_sound, silent] {
+                pick(dialog, M_FORMAT, quality);
+                answers.push(refused());
+            }
+        }
+        assert_eq!(
+            answers,
+            [false, false, true, false, true, false],
+            "modern {in_modern}"
+        );
+        // A playlist takes neither the quality nor the tracks of this one video.
+        pick(dialog, M_FORMAT, with_sound);
+        set_text(f.playlist_items, "1-3");
+        assert!(!refused(), "modern {in_modern}");
+    });
+}
+
 #[test]
 fn only_selected_downloads_stand_out_in_the_dark_classic_list() {
     on_main_window(

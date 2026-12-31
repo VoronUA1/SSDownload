@@ -1043,6 +1043,15 @@ pub(super) fn subtitle_default_index(tracks: &[SubtitleTrack], is_live: bool) ->
         .or_else(|| (!tracks.is_empty()).then_some(0))
 }
 
+/// The embedded subtitle the picker selects by itself. A download takes embedded or external
+/// subtitles, so there is none beside the ones the page handed over or the user added.
+pub(super) fn own_subtitle_default(f: &MediaFields) -> Option<usize> {
+    if f.subtitle_none || !f.base.subtitle_tracks.is_empty() || !f.external_values.is_empty() {
+        return None;
+    }
+    subtitle_default_index(&f.subtitle_values, f.info.is_live)
+}
+
 /// Explicit session choices take precedence over automatic preselection.
 pub(super) fn subtitle_default_selected(
     subtitle_none: bool,
@@ -1328,7 +1337,7 @@ pub(super) unsafe fn populate_media(
     } else {
         info.subtitle_tracks.clone()
     };
-    let default_subtitle = subtitle_default_index(&f.subtitle_values, info.is_live);
+    let default_subtitle = own_subtitle_default(f);
     for (index, subtitle) in f.subtitle_values.iter().enumerate() {
         let value = wide(&format!(
             "{} - {}",
@@ -1451,20 +1460,6 @@ pub(super) unsafe fn media_request(
             request.subtitle_tracks = selected_subtitles;
         }
         request.external_subtitles = f.external_values.clone();
-        if (!request.subtitle_tracks.is_empty() || !request.subtitle_languages.is_empty())
-            && !request.external_subtitles.is_empty()
-        {
-            set_dialog_error(
-                hwnd,
-                error,
-                crate::i18n::ui(
-                    "Yerleşik ve harici altyazılar aynı istekte karıştırılamaz.",
-                    "Embedded and external subtitles cannot be mixed in one request.",
-                ),
-                f.subtitles,
-            );
-            return None;
-        }
     } else {
         request.audio_format = match combo_index(f.audio) {
             1 => Some("mp3".into()),
@@ -1502,6 +1497,39 @@ pub(super) unsafe fn media_request(
     }
     if request.playlist {
         drop_item_choices(&mut request);
+    }
+    if (!request.subtitle_tracks.is_empty() || !request.subtitle_languages.is_empty())
+        && !request.external_subtitles.is_empty()
+    {
+        set_dialog_error(
+            hwnd,
+            error,
+            crate::i18n::ui(
+                "Yerleşik altyazı seçimini temizleyin veya harici altyazıları kaldırın; ikisi birlikte indirilemez.",
+                "Clear the embedded subtitles or remove the external ones; one download cannot take both.",
+            ),
+            f.subtitles,
+        );
+        return None;
+    }
+    let quality_with_sound = request.video_format_id.as_ref().is_some_and(|id| {
+        f.info
+            .formats
+            .iter()
+            .any(|format| format.id == *id && media_stream_present(format.audio_codec.as_deref()))
+    });
+    if quality_with_sound && (request.audio_format_id.is_some() || !request.audio_tracks.is_empty())
+    {
+        set_dialog_error(
+            hwnd,
+            error,
+            crate::i18n::ui(
+                "Ayrı ses parçaları yalnız ses içermeyen bir görüntü biçimiyle birleştirilebilir",
+                "Separate audio tracks can only be merged with a video format that has no audio",
+            ),
+            f.audio_tracks,
+        );
+        return None;
     }
     request.request_id = Some(
         f.base

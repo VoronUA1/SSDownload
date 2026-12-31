@@ -1604,22 +1604,22 @@ unsafe fn add_external_subtitle(dlg: &DialogUi, f: &mut MediaFields) -> bool {
         );
         return false;
     }
-    let kind = if combo_index(f.external_kind) == 1 {
-        "srt"
-    } else {
-        "vtt"
-    };
     let is_default = check(f.external_default);
     if is_default {
         for existing in &mut f.external_values {
             existing.is_default = false;
         }
     }
+    // The subtitle the picker selected by itself gives way; one the user picked stays.
+    if own_subtitle_default(f).is_some_and(|index| selected_list_indexes(f.subtitles) == [index]) {
+        SendMessageW(f.subtitles, LB_SETSEL, 0, -1);
+    }
     f.external_values.push(ExternalSubtitle {
         url,
         language,
         label,
-        kind: kind.into(),
+        // The track kind; whether the file is VTT or SRT is read from its content.
+        kind: "subtitles".into(),
         is_default,
         headers: f.base.headers.clone(),
         referer: f.base.referer.clone(),

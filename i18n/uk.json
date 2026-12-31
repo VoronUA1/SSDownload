@@ -277,7 +277,7 @@
   "Dry run: the installation was not started.": "Пробний запуск: встановлення не розпочато.",
   "Dry run: the installation was not started. The verified Setup file was moved to this folder:\n{0}": "Пробний запуск: встановлення не розпочато. Перевірений файл інсталятора переміщено до цієї папки:\n{0}",
   "E&xit": "&Вийти",
-  "Embedded and external subtitles cannot be mixed in one request.": "Вбудовані та зовнішні субтитри не можна поєднувати в одному запиті.",
+  "Clear the embedded subtitles or remove the external ones; one download cannot take both.": "Зніміть вибір вбудованих субтитрів або видаліть зовнішні; разом їх завантажити не можна.",
   "Embedded subtitles (Ctrl/Shift, multiple):": "Вбудовані субтитри (Ctrl/Shift, кілька):",
   "Enable experimental browser transfer: memory and integrity limits apply to large files": "Увімкнути експериментальну передачу через браузер: для великих файлів діють обмеження пам’яті та цілісності",
   "End (HH:MM):": "Кінець (ГГ:ХХ):",

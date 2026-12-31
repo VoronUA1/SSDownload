@@ -277,7 +277,7 @@
   "Dry run: the installation was not started.": "Simulación: no se ha iniciado la instalación.",
   "Dry run: the installation was not started. The verified Setup file was moved to this folder:\n{0}": "Simulación: no se ha iniciado la instalación. El archivo Setup verificado se ha movido a esta carpeta:\n{0}",
   "E&xit": "&Salir",
-  "Embedded and external subtitles cannot be mixed in one request.": "No se pueden mezclar subtítulos incrustados y externos en una misma solicitud.",
+  "Clear the embedded subtitles or remove the external ones; one download cannot take both.": "Desmarque los subtítulos incrustados o quite los externos; no se pueden descargar juntos.",
   "Embedded subtitles (Ctrl/Shift, multiple):": "Subtítulos incrustados (Ctrl/Mayús, varios):",
   "Enable experimental browser transfer: memory and integrity limits apply to large files": "Activar la transferencia experimental desde el navegador: los límites de memoria e integridad se aplican a los archivos grandes",
   "End (HH:MM):": "Fin (HH:MM):",
