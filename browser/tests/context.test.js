@@ -462,8 +462,19 @@ function videoPage({address,tracks=[],sendMessage}) {
   vm.runInContext(source("content.js"),context,{filename:"content.js"});
   vm.runInContext("hiddenHosts=[]",context);
   return {media,location,timeline,context,players:()=>JSON.parse(vm.runInContext("JSON.stringify(players())",context)),
-    posted(url){for(const listener of listeners.message) listener({source:window,data:{channel:"ssdownload-observed-subtitle",url,format:"vtt"}});return new Promise(resolve=>setImmediate(resolve));}};
+    posted(url){for(const listener of listeners.message) listener({source:window,data:{channel:"ssdownload-observed-subtitle",url,format:"vtt"}});return new Promise(resolve=>setImmediate(resolve));},
+    names(blob,url){for(const listener of listeners.message) listener({source:window,data:{channel:"ssdownload-observed-player",blob,url}});}};
 }
+
+test("content discovery reports the source a player names only for the blob it was named for",()=>{
+  const page=videoPage({address:"blob:https://site.example/one",async sendMessage(){return {};}});
+  assert.equal(page.players()[0].source,"");
+  page.names("blob:https://site.example/one","https://cdn.example/one.m3u8");
+  page.names("blob:https://site.example/one","javascript:alert(1)");
+  assert.equal(page.players()[0].source,"https://cdn.example/one.m3u8");
+  page.media.currentSrc=page.media.src="blob:https://site.example/two";
+  assert.equal(page.players()[0].source,"","the next video of the element has to be named anew");
+});
 
 test("content discovery offers the subtitle files a player loaded itself",async()=>{
   const bare={src:"/subs/film.tr.vtt",kind:"subtitles",default:false,getAttribute(name){return name==="src"?this.src:null;},hasAttribute(){return false;}};
@@ -565,6 +576,43 @@ test("a player that has shown a film does not hand its playlist over for the nex
   await requests("next");
   await shows("two",true);
   assert.equal(await handedOver(),"https://cdn.example/next.m3u8");
+});
+
+test("page observer reports the source video.js names for the element it plays in",()=>{
+  const posted=[],listeners={},media=[];
+  const window={postMessage(value){posted.push(value);},addEventListener(name,listener){listeners[name]=listener;}};
+  const context=vm.createContext({window,document:{baseURI:"https://site.example/watch",querySelectorAll(){return media;},
+    documentElement:{getAttribute(){return "fixture-token";}}},URL,Response:class{},XMLHttpRequest:class{send(){}},
+    TextDecoder,TextEncoder,Reflect,Proxy,Set,Map,JSON,String,Array,Object,MutationObserver:class{observe(){}}});
+  vm.runInContext(source("page-observer.js"),context,{filename:"page-observer.js"});
+  const enable=enabled=>listeners.message({source:window,data:{channel:"ssdownload-observer-control",enabled,token:"fixture-token"}});
+  const named=()=>posted.splice(0).filter(message=>message.channel==="ssdownload-observed-player").map(({blob,url})=>[blob,url]);
+  const element=(name,player,own=false)=>{
+    const value={currentSrc:`blob:https://site.example/${name}`,parentElement:{}};
+    (own?value:value.parentElement).player=player?.(value);
+    return value;
+  };
+  const videoJs=(address,playsIn)=>value=>({tech:()=>({el:()=>playsIn||value,currentSrc:()=>address})});
+  const first=element("first",videoJs("/lists/first.m3u8")), second=element("second",videoJs("https://cdn.example/second.m3u8"),true);
+  media.push(first,second,element("bare"));
+  listeners.play({target:first});
+  assert.deepEqual(named(),[],"nothing is read before the observer is on");
+  enable(true);
+  const both=[["blob:https://site.example/first","https://site.example/lists/first.m3u8"],["blob:https://site.example/second","https://cdn.example/second.m3u8"]];
+  assert.deepEqual(named(),both,"the players that are there already");
+  for(const name of ["loadstart","loadedmetadata","play"]) { listeners[name]({target:first}); assert.deepEqual(named(),[both[0]],name); }
+  const silent={
+    "an advertisement's element inside the film's player":element("ad",videoJs("https://cdn.example/film.m3u8",first)),
+    "a source that is a file":{...first,currentSrc:"https://cdn.example/film.mp4"},
+    "a source that has no address of its own":element("own",videoJs("blob:https://site.example/own")),
+    "another library's player":element("other",()=>({tech:"html5"})),
+    "a player that throws":element("broken",()=>({tech(){throw new Error("page");}})),
+    "the document":{}
+  };
+  for(const [what,target] of Object.entries(silent)) { listeners.loadstart({target}); assert.deepEqual(named(),[],what); }
+  enable(false);
+  listeners.play({target:first});
+  assert.deepEqual(named(),[],"nothing is read once the observer is off");
 });
 
 test("page observer reports subtitle files but not thumbnail sprites or stream segments",async()=>{
