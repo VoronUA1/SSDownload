@@ -140,20 +140,48 @@ function queryMediaRoots(selector) {
 // of them reports nothing extra.
 const PLAYER_SIGNAL_PATTERN = /(?:^|[/.&?=_-])(?:player|jwplayer|hls|dplayer|plyr|videojs|preroll|embed|movie|video)(?:[/.&?=_-]|$)/i;
 const PLAYER_CONTAINER_SELECTOR = '[id*="player" i],[class*="player" i],[id*="video" i],[class*="video" i],[id*="movie" i],[class*="movie" i]';
+// The names ad scripts give their boxes, as whole words: "download-container" and "lead-wrapper"
+// end in the same letters.
+const AD_BOX_NAME = /(?:^|[\s_-])(?:ad-container|ad-slot|ad-wrapper|ima-slot|video-ads|vjs-ad)(?:$|[\s_-])|(?:^|\s)videoAdUi/i;
+const AD_ADDRESS = /(?:^|[/?&._-])(?:doubleclick|adserver|advertisement|dclk_video_ads|web_video_ads|2mdn|googlesyndication|imasdk)(?:[/?&._=-]|$)/i;
+function isAdBox(node) {
+  return AD_BOX_NAME.test(`${node.id || ""} ${typeof node.className === "string" ? node.className : ""}`);
+}
+function inAdBox(node) {
+  for (let box = node; box; box = box.parentElement) if (isAdBox(box)) return true;
+  return false;
+}
+// Large enough for the smallest player, an audio bar; helper frames measure a pixel or nothing.
+function roomForPlayer(width, height) {
+  return width >= TILE_MIN_WIDTH && height >= TILE_MIN_AUDIO_HEIGHT;
+}
+function showsPlayer(node) {
+  const rect = node.getBoundingClientRect?.();
+  return node.checkVisibility?.() !== false && (!rect || roomForPlayer(rect.width, rect.height));
+}
 function collectPlayerSignals(containers = queryMediaRoots(PLAYER_CONTAINER_SELECTOR)) {
-  const embeds = [], seen = new Set();
+  if (!topLevelDocument() && typeof innerWidth === "number" && typeof innerHeight === "number" && !roomForPlayer(innerWidth, innerHeight)) {
+    return {embeds: [], hiddenEmbeds: [], containers: false, playerScripts: false};
+  }
+  const embeds = [], hiddenEmbeds = [], seen = new Set();
   for (const node of queryMediaRoots("iframe")) {
     if (embeds.length >= 4) break;
+    const title = String(node.title || node.getAttribute?.("title") || "").trim().slice(0, 120);
+    if (/^(?:advertisement|reklam)$/i.test(title)) continue;
     const declared = node.getAttribute?.("src") || node.src || node.getAttribute?.("data-src") || node.getAttribute?.("data-lazy-src") || "";
     const url = absoluteUrl(String(declared));
     // An unloaded placeholder (about:blank, srcdoc, javascript:) and a MediaSource
     // address name no document to resolve, so neither is an embed candidate.
     if (!url || url.startsWith("blob:") || seen.has(url) || !PLAYER_SIGNAL_PATTERN.test(url)) continue;
+    if (!showsPlayer(node)) {
+      if (hiddenEmbeds.length < 4 && !hiddenEmbeds.includes(url) && !AD_ADDRESS.test(url)) hiddenEmbeds.push(url);
+      continue;
+    }
     seen.add(url);
-    embeds.push({url, title: String(node.title || node.getAttribute?.("title") || "").trim().slice(0, 120)});
+    embeds.push({url, title});
   }
   const playerScripts = queryMediaRoots("script[src]").some(node => PLAYER_SIGNAL_PATTERN.test(absoluteUrl(String(node.src || node.getAttribute?.("src") || ""))));
-  return {embeds, containers:containers.length>0, playerScripts};
+  return {embeds, hiddenEmbeds, containers:containers.some(node => !isAdBox(node) && showsPlayer(node)), playerScripts};
 }
 function pageUrl() { return /^https?:/.test(location.href) ? location.href : /^https?:/.test(document.baseURI) ? document.baseURI : document.referrer; }
 function pageTitle() {
@@ -369,14 +397,16 @@ function players(found = queryMediaRoots("video, audio")) {
     const current = media.currentSrc || media.src || "";
     const identity=playerIdentity(media);
     const rect = media.getBoundingClientRect?.();
+    const rawTitle = String(media.getAttribute("title") || "").trim();
     const description = `${media.id || ""} ${media.className || ""} ${media.getAttribute("aria-label") || ""}`;
     const link=media.closest?.('a[href]');
     let promotionalLink=false;
     try { promotionalLink=!!link && (/sponsored/i.test(link.rel) || (/nofollow/i.test(link.rel) && link.target==="_blank" && new URL(link.href).origin!==new URL(pageUrl()).origin)); } catch (_) {}
     const adSignals=[];
     if (/(?:^|[\s_-])(ad|advert|advertisement|reklam)(?:$|[\s_-])/i.test(description)) adSignals.push("player-identity");
-    if (media.closest?.('[data-ad], [data-ad-slot], [aria-label="Advertisement"], [aria-label="Reklam"]')) adSignals.push("ad-container");
-    if (/(?:^|[/?&._-])(?:doubleclick|adserver|advertisement)(?:[/?&._=-]|$)/i.test(current)) adSignals.push("request-host");
+    if (/^(?:ad|advert|advertisement|reklam)$/i.test(rawTitle)) adSignals.push("ad-title");
+    if (media.closest?.('[data-ad], [data-ad-slot], [aria-label="Advertisement"], [aria-label="Reklam"]') || inAdBox(media)) adSignals.push("ad-container");
+    if (AD_ADDRESS.test(current)) adSignals.push("request-host");
     if (promotionalLink) adSignals.push("promotional-link");
     if (media.autoplay && media.loop && (media.muted || media.defaultMuted)) adSignals.push("playback-pattern");
     if (hasSkipAdControl(media)) adSignals.push("skip-control");
@@ -1014,7 +1044,7 @@ function offersPage() {
 // for that case instead.
 function offersMedia(node, player) {
   return (node.tagName !== "AUDIO" || usageModes.audio) && (player.urls.length > 0 || player.active || player.played)
-    && !player.concealed && player.adSignals.length < 2 && !hiddenMedia.has(node) && node.checkVisibility?.() !== false;
+    && !player.concealed && player.adSignals.length < 2 && !player.adSignals.includes("ad-title") && !hiddenMedia.has(node) && node.checkVisibility?.() !== false;
 }
 
 // Puts a tile into the host that belongs to its player: the page's own, or one inside the modal
