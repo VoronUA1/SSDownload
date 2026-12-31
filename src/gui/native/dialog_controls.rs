@@ -129,7 +129,6 @@ pub(super) unsafe fn name_unlabelled_fields(dlg: &DialogUi) {
             crate::i18n::ui("Ayarlar", "Settings"),
         )]),
         DialogKind::Media(f) => set_accessible_names(&[
-            (f.external_kind, crate::i18n::ui("Tür", "Type")),
             (
                 f.external_list,
                 crate::i18n::ui("Harici altyazılar", "External subtitles"),
@@ -2033,10 +2032,6 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
             dialog_label(dlg.hwnd, dlg.font, crate::i18n::ui("Etiket:", "Label:"), 0);
             f.external_label =
                 dialog_edit(dlg.hwnd, dlg.font, ID_MEDIA_EXTERNAL_LABEL, false, false);
-            f.external_kind = dialog_combo(dlg.hwnd, dlg.font, ID_MEDIA_EXTERNAL_KIND);
-            combo_add(f.external_kind, "VTT");
-            combo_add(f.external_kind, "SRT");
-            combo_select(f.external_kind, 0);
             f.external_default = dialog_check(
                 dlg.hwnd,
                 dlg.font,
@@ -2211,7 +2206,7 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 false,
             );
             if modern() {
-                for combo in [f.kind, f.format, f.audio, f.external_kind, f.renew_job] {
+                for combo in [f.kind, f.format, f.audio, f.renew_job] {
                     subclass(combo, combo_proc);
                 }
             }

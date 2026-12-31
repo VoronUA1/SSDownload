@@ -1263,6 +1263,11 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                 if index >= 0 && (index as usize) < f.external_values.len() {
                     f.external_values.remove(index as usize);
                     refresh_external_subtitle_list(f);
+                    if f.subtitle_gave_way && selected_list_indexes(f.subtitles).is_empty() {
+                        if let Some(index) = own_subtitle_default(f) {
+                            SendMessageW(f.subtitles, LB_SETSEL, 1, index as isize);
+                        }
+                    }
                 }
             }
             M_MP3 => {
@@ -1610,9 +1615,15 @@ unsafe fn add_external_subtitle(dlg: &DialogUi, f: &mut MediaFields) -> bool {
             existing.is_default = false;
         }
     }
-    // The subtitle the picker selected by itself gives way; one the user picked stays.
-    if own_subtitle_default(f).is_some_and(|index| selected_list_indexes(f.subtitles) == [index]) {
-        SendMessageW(f.subtitles, LB_SETSEL, 0, -1);
+    // The subtitle the picker selected by itself, or would select once the analysis loads, gives
+    // way; one the user picked stays.
+    if f.external_values.is_empty() {
+        f.subtitle_gave_way = !f.populated
+            || own_subtitle_default(f)
+                .is_some_and(|index| selected_list_indexes(f.subtitles) == [index]);
+        if f.subtitle_gave_way {
+            SendMessageW(f.subtitles, LB_SETSEL, 0, -1);
+        }
     }
     f.external_values.push(ExternalSubtitle {
         url,

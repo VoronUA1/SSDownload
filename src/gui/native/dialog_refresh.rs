@@ -987,9 +987,8 @@ pub(super) unsafe fn refresh_external_subtitle_list(f: &MediaFields) {
     SendMessageW(f.external_list, LB_RESETCONTENT, 0, 0);
     for subtitle in &f.external_values {
         let label = format!(
-            "{} · {} · {}{}",
+            "{} · {}{}",
             subtitle.language,
-            subtitle.kind.to_ascii_uppercase(),
             if subtitle.label.trim().is_empty() {
                 &subtitle.url
             } else {
@@ -1574,12 +1573,19 @@ pub(super) unsafe fn keep_media_choice(
     if request.kind != DownloadKind::Video {
         return;
     }
-    // "Altyazı yok" sticks for the session, exactly like the popup.
-    app.set_subtitle_none(
-        request.subtitle_tracks.is_empty()
-            && request.subtitle_languages.is_empty()
-            && request.external_subtitles.is_empty(),
-    );
+    // "Altyazı yok" sticks for the session once the user turned down a subtitle that the picker
+    // preselects or the page handed over. A page's subtitle that a playlist leaves out is still
+    // on the list.
+    let offered = !f.base.external_subtitles.is_empty()
+        || subtitle_default_index(&f.subtitle_values, f.info.is_live).is_some();
+    if !request.subtitle_tracks.is_empty()
+        || !request.subtitle_languages.is_empty()
+        || !request.external_subtitles.is_empty()
+    {
+        app.set_subtitle_none(false);
+    } else if offered && f.external_values.is_empty() {
+        app.set_subtitle_none(true);
+    }
     let mut settings = app.snapshot().settings;
     // MKV that took the place of MP4 for this one video is not a choice for the next one.
     settings.last_video_container = match &request.container {

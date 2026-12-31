@@ -437,7 +437,6 @@ pub const ID_MEDIA_SUBTITLE_TRACKS: i32 = 2423;
 pub const ID_MEDIA_EXTERNAL_URL: i32 = 2424;
 pub const ID_MEDIA_EXTERNAL_LANGUAGE: i32 = 2425;
 pub const ID_MEDIA_EXTERNAL_LABEL: i32 = 2426;
-pub const ID_MEDIA_EXTERNAL_KIND: i32 = 2427;
 pub const ID_MEDIA_EXTERNAL_DEFAULT: i32 = 2428;
 pub const ID_MEDIA_EXTERNAL_ADD: i32 = 2429;
 pub const ID_MEDIA_EXTERNAL_LIST: i32 = 2430;
@@ -8644,7 +8643,6 @@ struct MediaFields {
     external_url: HWND,
     external_language: HWND,
     external_label: HWND,
-    external_kind: HWND,
     external_default: HWND,
     external_list: HWND,
     full_verification: HWND,
@@ -8662,6 +8660,9 @@ struct MediaFields {
     size: HWND,
     subtitle_values: Vec<SubtitleTrack>,
     external_values: Vec<ExternalSubtitle>,
+    /// Whether the embedded subtitle the picker selects by itself gave way to an external one the
+    /// user added.
+    subtitle_gave_way: bool,
     loaded_title: String,
     /// Whether `populate_media` has filled these controls from this dialog's
     /// analysis; the queue button is offered only for the selection on screen.
@@ -10072,7 +10073,6 @@ unsafe fn show_media_picker(
                 external_url: null_mut(),
                 external_language: null_mut(),
                 external_label: null_mut(),
-                external_kind: null_mut(),
                 external_default: null_mut(),
                 external_list: null_mut(),
                 full_verification: null_mut(),
@@ -10087,6 +10087,7 @@ unsafe fn show_media_picker(
                 size: null_mut(),
                 subtitle_values: Vec::new(),
                 external_values: base.external_subtitles.clone(),
+                subtitle_gave_way: false,
                 loaded_title: String::new(),
                 populated: false,
                 inspect_generation,
@@ -10182,7 +10183,6 @@ unsafe fn form_default_id(dlg: &DialogUi) -> Option<i32> {
         ID_MEDIA_EXTERNAL_URL
             | ID_MEDIA_EXTERNAL_LANGUAGE
             | ID_MEDIA_EXTERNAL_LABEL
-            | ID_MEDIA_EXTERNAL_KIND
             | ID_MEDIA_EXTERNAL_DEFAULT
     )
     .then_some(ID_MEDIA_EXTERNAL_ADD)

@@ -941,6 +941,155 @@ fn a_playlist_takes_the_embedded_subtitle_whatever_the_page_handed_over() {
 }
 
 #[test]
+fn an_external_subtitle_is_listed_by_its_language_and_its_label_or_address() {
+    in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
+        let f = load_prepared(dialog, &with_embedded_subtitles(&[]), |f| {
+            f.external_values = vec![page_subtitle()];
+        });
+        set_text(f.external_url, "https://files.example/added.vtt");
+        set_text(f.external_language, "de");
+        command(dialog, ID_MEDIA_EXTERNAL_ADD);
+        let row = |index: usize| {
+            let length = SendMessageW(f.external_list, LB_GETTEXTLEN, index, 0) as usize;
+            let mut buffer = vec![0u16; length + 1];
+            SendMessageW(
+                f.external_list,
+                LB_GETTEXT,
+                index,
+                buffer.as_mut_ptr() as isize,
+            );
+            String::from_utf16_lossy(&buffer[..length])
+        };
+        assert_eq!(
+            [row(0), row(1)],
+            ["en · English", "de · https://files.example/added.vtt"],
+            "modern {in_modern}"
+        );
+    });
+}
+
+#[test]
+fn the_preselected_subtitle_comes_back_once_the_added_ones_are_removed() {
+    in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
+        let info = with_embedded_subtitles(&["en", "tr"]);
+        let add = |f: &MediaFields, name: &str| {
+            set_text(f.external_url, &format!("https://files.example/{name}.vtt"));
+            set_text(f.external_language, "de");
+            command(dialog, ID_MEDIA_EXTERNAL_ADD);
+        };
+        let remove = |f: &MediaFields| {
+            SendMessageW(f.external_list, LB_SETCURSEL, 0, 0);
+            command(dialog, ID_MEDIA_EXTERNAL_REMOVE);
+        };
+        // What is selected when the user adds a subtitle and removes it, and the memory after.
+        for (selected, none) in [(Some(0), false), (Some(1), false), (None, true)] {
+            dialog.app().set_subtitle_none(false);
+            let f = load_prepared(dialog, &info, |_| {});
+            mark(f.subtitles, 0, selected == Some(0));
+            mark(f.subtitles, 1, selected == Some(1));
+            add(f, "added");
+            remove(f);
+            let left: Vec<usize> = selected.into_iter().collect();
+            assert_eq!(selected_list_indexes(f.subtitles), left, "{in_modern}");
+            let request = asked_for(dialog, f);
+            keep_media_choice(dialog.hwnd, dialog.app(), f, &request);
+            assert_eq!(
+                dialog.app().subtitle_none(),
+                none,
+                "modern {in_modern}: {selected:?}"
+            );
+        }
+        // One of two leaves the other in the download.
+        let f = load_prepared(dialog, &info, |_| {});
+        add(f, "first");
+        add(f, "second");
+        remove(f);
+        let second = "https://files.example/second.vtt";
+        assert_eq!(subtitles_asked_for(dialog, f), subtitles(&[], &[second]));
+        remove(f);
+        assert_eq!(subtitles_asked_for(dialog, f), subtitles(&["en"], &[]));
+        // Added before the analysis loaded, so that nothing was preselected beside it.
+        let DialogKind::Media(f) = &mut (*dialog.raw).kind else {
+            unreachable!()
+        };
+        f.populated = false;
+        f.subtitle_values.clear();
+        SendMessageW(f.subtitles, LB_RESETCONTENT, 0, 0);
+        add(f, "early");
+        let f = load_prepared(dialog, &info, |_| {});
+        remove(f);
+        assert_eq!(subtitles_asked_for(dialog, f), subtitles(&["en"], &[]));
+    });
+}
+
+#[test]
+fn only_the_user_s_own_choice_of_no_subtitles_is_remembered() {
+    let untouched: unsafe fn(&HiddenDialog, &MediaFields) = |_, _| {};
+    let as_playlist: unsafe fn(&HiddenDialog, &MediaFields) =
+        |_, f| unsafe { set_text(f.playlist_items, "1-3") };
+    let embedded_cleared: unsafe fn(&HiddenDialog, &MediaFields) =
+        |_, f| unsafe { mark(f.subtitles, 0, false) };
+    let embedded_picked: unsafe fn(&HiddenDialog, &MediaFields) =
+        |_, f| unsafe { mark(f.subtitles, 1, true) };
+    let external_removed: unsafe fn(&HiddenDialog, &MediaFields) = |dialog, f| unsafe {
+        SendMessageW(f.external_list, LB_SETCURSEL, 0, 0);
+        command(dialog, ID_MEDIA_EXTERNAL_REMOVE);
+    };
+    let both: &[&str] = &["en", "tr"];
+    // The case, the memory before, the embedded languages, whether the page hands a subtitle over,
+    // whether the source is live, what the user does, and the memory after.
+    let cases = [
+        (
+            "no subtitles",
+            false,
+            &[][..],
+            false,
+            false,
+            untouched,
+            false,
+        ),
+        ("live", false, both, false, true, untouched, false),
+        (
+            "page, playlist",
+            false,
+            both,
+            true,
+            false,
+            as_playlist,
+            false,
+        ),
+        ("preselected", false, both, false, false, untouched, false),
+        ("cleared", false, both, false, false, embedded_cleared, true),
+        ("removed", false, both, true, false, external_removed, true),
+        ("kept", true, both, false, false, untouched, true),
+        ("kept without any", true, &[], false, false, untouched, true),
+        ("picked", true, both, false, false, embedded_picked, false),
+    ];
+    in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
+        let mut wrong = Vec::new();
+        for (name, before, embedded, page, live, act, after) in cases {
+            dialog.app().set_subtitle_none(before);
+            let mut info = with_embedded_subtitles(embedded);
+            info.is_live = live;
+            let f = load_prepared(dialog, &info, |f| {
+                f.subtitle_none = before;
+                f.base.external_subtitles = page.then(page_subtitle).into_iter().collect();
+                f.external_values = f.base.external_subtitles.clone();
+                refresh_external_subtitle_list(f);
+                set_text(f.playlist_items, "");
+            });
+            act(dialog, f);
+            let request = asked_for(dialog, f);
+            keep_media_choice(dialog.hwnd, dialog.app(), f, &request);
+            if dialog.app().subtitle_none() != after {
+                wrong.push(name);
+            }
+        }
+        assert!(wrong.is_empty(), "modern {in_modern}: {wrong:?}");
+    });
+}
+
+#[test]
 fn separate_audio_for_a_quality_with_sound_is_refused_in_the_picker() {
     in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
         let mut info = crate::media::mixed_codec_analysis();
