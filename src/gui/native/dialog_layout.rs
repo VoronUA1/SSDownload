@@ -1851,7 +1851,6 @@ unsafe fn place_controls(dlg: &DialogUi) {
                 f.external_url,
                 f.external_language,
                 f.external_label,
-                f.external_kind,
                 f.external_default,
                 f.external_list,
                 f.full_verification,
@@ -1880,7 +1879,6 @@ unsafe fn place_controls(dlg: &DialogUi) {
                 f.external_url,
                 f.external_language,
                 f.external_label,
-                f.external_kind,
                 f.external_default,
                 f.external_list,
                 GetDlgItem(dlg.hwnd, ID_MEDIA_EXTERNAL_ADD),
@@ -2026,7 +2024,6 @@ unsafe fn place_controls(dlg: &DialogUi) {
                 f.external_url,
                 f.external_language,
                 f.external_label,
-                f.external_kind,
                 f.external_default,
                 f.external_list,
                 f.full_verification,
@@ -2051,7 +2048,7 @@ unsafe fn place_controls(dlg: &DialogUi) {
                 8,
                 m + scale(104, dlg.dpi),
                 external_labels_y,
-                scale(140, dlg.dpi),
+                scale(232, dlg.dpi),
             );
             let external_row = external_labels_y + scale(20, dlg.dpi);
             MoveWindow(
@@ -2066,15 +2063,7 @@ unsafe fn place_controls(dlg: &DialogUi) {
                 f.external_label,
                 m + scale(104, dlg.dpi),
                 external_row,
-                scale(140, dlg.dpi),
-                line,
-                1,
-            );
-            MoveWindow(
-                f.external_kind,
-                m + scale(252, dlg.dpi),
-                external_row,
-                scale(84, dlg.dpi),
+                scale(232, dlg.dpi),
                 line,
                 1,
             );
@@ -2165,7 +2154,6 @@ unsafe fn place_controls(dlg: &DialogUi) {
                 f.external_url,
                 f.external_language,
                 f.external_label,
-                f.external_kind,
                 f.external_default,
                 f.external_list,
                 GetDlgItem(dlg.hwnd, ID_MEDIA_EXTERNAL_ADD),
@@ -2923,13 +2911,7 @@ unsafe fn media_rows(dlg: &DialogUi, f: &MediaFields) -> Vec<Vec<Cell>> {
                 field(label(4), f.audio_tracks, Width::Flex, dlg.dpi).tall(lists),
                 field(label(5), f.subtitles, Width::Flex, dlg.dpi).tall(lists),
             ],
-            vec![
-                field(label(6), f.external_url, Width::Flex, dlg.dpi),
-                bare(
-                    f.external_kind,
-                    Width::Fixed(combo_face_width(f.external_kind, dlg.dpi)),
-                ),
-            ],
+            vec![field(label(6), f.external_url, Width::Flex, dlg.dpi)],
             vec![
                 field(label(7), f.external_language, Width::Label(s(96)), dlg.dpi),
                 field(label(8), f.external_label, Width::Flex, dlg.dpi),
