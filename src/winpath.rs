@@ -25,8 +25,8 @@ pub(crate) fn resolved(path: &Path) -> std::io::Result<PathBuf> {
 ///
 /// A fully qualified drive or UNC path is converted to its `\\?\` form so
 /// calls keep working beyond `MAX_PATH`. Anything that cannot be expressed as a
-/// verbatim path (relative paths, forward slashes, `.`/`..` components, device
-/// paths we do not own) is passed through unchanged, which preserves today's
+/// verbatim path (relative paths, `.`/`..` components, device paths we do not
+/// own) is passed through unchanged, which preserves today's
 /// behaviour instead of inventing an invalid path.
 pub(crate) fn wide_long(path: &Path) -> Vec<u16> {
     prefix_verbatim(path.as_os_str())
@@ -37,12 +37,14 @@ pub(crate) fn wide_long(path: &Path) -> Vec<u16> {
 
 fn prefix_verbatim(value: &OsStr) -> String {
     let text = value.to_string_lossy();
-    let extended = if text.starts_with(r"\\?\") || text.starts_with(r"\\.\") {
+    // Windows reads `/` as `\` everywhere but in a verbatim path.
+    let native = text.replace('/', r"\");
+    let extended = if native.starts_with(r"\\?\") || native.starts_with(r"\\.\") {
         None
-    } else if let Some(rest) = text.strip_prefix(r"\\") {
+    } else if let Some(rest) = native.strip_prefix(r"\\") {
         Some(format!(r"\\?\UNC\{rest}"))
-    } else if is_drive_qualified(&text) {
-        Some(format!(r"\\?\{text}"))
+    } else if is_drive_qualified(&native) {
+        Some(format!(r"\\?\{native}"))
     } else {
         None
     };
@@ -108,9 +110,6 @@ fn is_drive_qualified(value: &str) -> bool {
 /// (`C:\\dir`) and without a name ending in a dot or space, which only
 /// normalization strips.
 fn verbatim_safe(value: &str) -> bool {
-    if value.contains('/') {
-        return false;
-    }
     let body = value.strip_prefix(r"\\?\").unwrap_or(value);
     let components: Vec<&str> = body.split('\\').collect();
     let last = components.len() - 1;
@@ -150,6 +149,19 @@ mod tests {
     }
 
     #[test]
+    fn forward_slashes_gain_the_extended_prefix_too() {
+        assert_eq!(
+            text(r"C:/Users/adam\Downloads/file.bin"),
+            r"\\?\C:\Users\adam\Downloads\file.bin"
+        );
+        assert_eq!(
+            text("//server/share/file.bin"),
+            r"\\?\UNC\server\share\file.bin"
+        );
+        assert_eq!(text("folder/file.bin"), "folder/file.bin");
+    }
+
+    #[test]
     fn the_shell_receives_a_plain_path_or_a_reason() {
         assert_eq!(
             shell_target(Path::new(r"\\?\C:\Users\adam\Downloads")).expect("verbatim"),
@@ -185,7 +197,6 @@ mod tests {
         for value in [
             r"relative\file.bin",
             r"C:drive-relative.bin",
-            r"C:\mixed/forward.bin",
             r"C:\folder\..\escape.bin",
             r"C:\folder\.\current.bin",
             r"\\?\C:\already\verbatim\..\odd.bin",
