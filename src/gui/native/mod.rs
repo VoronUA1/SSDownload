@@ -114,6 +114,9 @@ const WM_DROP_FILES: u32 = WM_APP + 41;
 /// The links of dropped files or of an imported list (lparam = `Box<ListRead>`).
 const WM_LIST_READ: u32 = WM_APP + 45;
 const WM_SHOW_WIZARD: u32 = WM_APP + 33;
+/// The main window has taken another saved colour mode and has the other windows follow. Posted: an
+/// open alert has the main window apply its scheme again, which it cannot do inside `refresh`.
+const WM_COLOR_MODE_SAVED: u32 = WM_APP + 46;
 /// A second launch whose handoff ran out (the pipe stayed silent) asks for the raise the
 /// desktop performs for `Action::ShowWindow`; the value is shared through `bridge`.
 const WM_RAISE_WINDOW: u32 = crate::bridge::WM_RAISE_WINDOW;
@@ -1719,6 +1722,10 @@ unsafe extern "system" fn main_proc(
         let raw = create.lpCreateParams as *mut MainUi;
         (*raw).hwnd = hwnd;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw as isize);
+    }
+    if msg == WM_COLOR_MODE_SAVED {
+        recolour_other_windows();
+        return 0;
     }
     let raw = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut MainUi;
     if raw.is_null() {
@@ -5900,6 +5907,7 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
     }
     if snapshot.settings.color_mode() != ui.snapshot.settings.color_mode() {
         apply_main_scheme(ui, settings_dark(&snapshot.settings));
+        PostMessageW(ui.hwnd, WM_COLOR_MODE_SAVED, 0, 0);
     }
     if link_on_watching_turned_on(
         &ui.snapshot.settings,
@@ -6962,6 +6970,34 @@ unsafe fn owned_windows(owner: HWND) -> Vec<HWND> {
     };
     EnumWindows(Some(popup_search), &mut search as *mut _ as LPARAM);
     search.found
+}
+
+/// Has every dialog, alert and card of the app apply its scheme again, as when Windows changes its
+/// colours. An update alert runs on a thread of its own, so the wait for each window is bounded.
+unsafe fn recolour_other_windows() {
+    unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
+        let mut process = 0;
+        GetWindowThreadProcessId(hwnd, &mut process);
+        if process == GetCurrentProcessId()
+            && [CLASS_DIALOG, CLASS_ALERT, CLASS_CARD].contains(&window_class(hwnd).as_str())
+        {
+            (*(found as *mut Vec<HWND>)).push(hwnd);
+        }
+        1
+    }
+    let mut found: Vec<HWND> = Vec::new();
+    EnumWindows(Some(collect), &mut found as *mut _ as LPARAM);
+    for hwnd in found {
+        SendMessageTimeoutW(
+            hwnd,
+            WM_SETTINGCHANGE,
+            0,
+            0,
+            SMTO_ABORTIFHUNG,
+            1000,
+            null_mut(),
+        );
+    }
 }
 
 /// Every visible dialog owned by `owner`, topmost first (EnumWindows walks the

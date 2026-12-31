@@ -22,6 +22,8 @@ pub(super) fn failed_pages_note(pages: u32, last_failure: &str) -> String {
     }
 }
 
+/// The main window has the dialogs follow a saved mode. The first-run wizard can be open before
+/// there is a main window, while the command line saves one.
 unsafe fn follow_saved_color_mode(dlg: &DialogUi, settings: &Settings) {
     let dark = settings_dark(settings);
     if dark != scheme_dark(dlg.hwnd) {

@@ -15,7 +15,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 
 pub(super) const CLASS_CARD: &str = "SSDownload.Card";
-const TIMER_CARD: usize = 7;
+pub(super) const TIMER_CARD: usize = 7;
 /// A completion card leaves by itself after this long unless the user is working in it.
 const DONE_LIFETIME: Duration = Duration::from_secs(12);
 const CARD_WIDTH: i32 = 340;
@@ -2309,6 +2309,12 @@ unsafe extern "system" fn card_proc(
         }
         WM_SETTINGCHANGE if wparam == SPI_SETWORKAREA as usize => {
             stack_cards();
+            0
+        }
+        WM_SETTINGCHANGE => {
+            read_windows_colours();
+            InvalidateRect(hwnd, null(), 0);
+            UpdateWindow(hwnd);
             0
         }
         WM_TIMER if wparam == TIMER_CARD => {
