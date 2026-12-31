@@ -818,3 +818,108 @@ test("page observer sniffs extensionless manifests from arrayBuffer, bytes and X
   control({source:window,data:{channel:"ssdownload-observer-control",enabled:false,token:"fixture-token"}});
   assert.equal(FixtureResponse.prototype.bytes,originalBytes,"Response.prototype.bytes is restored on disable");
 });
+
+test("page observer sniffs manifests from Response.prototype.blob and XHR blob while ignoring binary blobs",async()=>{
+  const posted=[];
+  let control;
+  const window={postMessage(value){posted.push(value);},addEventListener(name,listener){if(name==="message")control=listener;}};
+  class FixtureBlob {
+    constructor(data,type=""){this.bytes=data instanceof Uint8Array?data:new TextEncoder().encode(data);this.size=this.bytes.byteLength;this.type=type;}
+    slice(start,end){return new FixtureBlob(this.bytes.slice(start,end));}
+    arrayBuffer(){copied.push(this.size);return Promise.resolve(this.bytes.slice().buffer);}
+  }
+  const copied=[];
+  class FixtureResponse {
+    constructor(data,url,type="application/octet-stream"){this.data=data;this.url=url;this.type=type;this.headers={get(){return type;}};}
+    text(){return Promise.resolve("");}
+    arrayBuffer(){return Promise.resolve(new ArrayBuffer(0));}
+    blob(){return Promise.resolve(new FixtureBlob(this.data,this.type));}
+  }
+  const loads=[];
+  class FixtureXhr {
+    constructor(){this.responseType="blob";}
+    addEventListener(name,listener){if(name==="load")loads.push(()=>listener.call(this));}
+    send(){}
+    getResponseHeader(){return "application/octet-stream";}
+  }
+  const originalBlob=FixtureResponse.prototype.blob;
+  const context=vm.createContext({window,document:{baseURI:"https://site.example/watch",documentElement:{getAttribute(name){return name==="data-ssdownload-observer-token"?"fixture-token":null;}}},
+    URL,Response:FixtureResponse,XMLHttpRequest:FixtureXhr,FixtureBlob,Uint8Array,ArrayBuffer,
+    TextDecoder,TextEncoder,Reflect,Set,Map,JSON,String,Array,Object,MutationObserver:class{observe(){}}});
+  vm.runInContext(source("page-observer.js"),context,{filename:"page-observer.js"});
+  control({source:window,data:{channel:"ssdownload-observer-control",enabled:true,token:"fixture-token"}});
+  assert.notEqual(FixtureResponse.prototype.blob,originalBlob,"Response.prototype.blob is wrapped while enabled");
+  assert.match(Function.prototype.toString.call(FixtureResponse.prototype.blob),/^function \w*\(\) \{ \[native code\] \}$/);
+
+  const hls="#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\nvariant/stream\n";
+  await vm.runInContext(`new Response(${JSON.stringify(hls)},"https://cdn.example/stream/blob-hls").blob()`,context);
+  await vm.runInContext('new Response(new Uint8Array([0x00,0x00,0x00,0x18,0x66,0x74,0x79,0x70,0x69,0x73,0x6f,0x6d]),"https://cdn.example/stream/seg.mp4").blob()',context);
+  const xhrHls="#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nseg-1.ts\n";
+  vm.runInContext(`const xhr=new XMLHttpRequest();xhr.response=new FixtureBlob(${JSON.stringify(xhrHls)});xhr.responseURL="https://cdn.example/stream/xhr-blob";xhr.send();`,context);
+  for(const load of loads) load();
+  await new Promise(resolve=>setImmediate(resolve));
+
+  const observed=posted.filter(message=>message.channel==="ssdownload-observed-manifest").map(message=>[message.url,message.kind]);
+  assert.deepEqual(observed,[
+    ["https://cdn.example/stream/blob-hls","hls"],
+    ["https://cdn.example/stream/xhr-blob","hls"]
+  ]);
+  copied.length=0;
+  await vm.runInContext('new Response(new Uint8Array(200000).fill(0x89),"https://cdn.example/poster").blob()',context);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(copied.length===1 && copied[0]<1024,"only the first bytes of a blob that is no manifest are copied");
+  control({source:window,data:{channel:"ssdownload-observer-control",enabled:false,token:"fixture-token"}});
+  assert.equal(FixtureResponse.prototype.blob,originalBlob,"Response.prototype.blob is restored on disable");
+});
+
+test("content discovery tells ad boxes from ordinary wrappers and reports hidden embeds apart from shown ones",()=>{
+  const makeMedia=({title="",className="",src="https://cdn.example/v.mp4",box=""})=>({
+    parentElement:{id:"",className:"inner",querySelectorAll(){return [];},parentElement:{id:"",className:box,querySelectorAll(){return [];}}},
+    tagName:"VIDEO",currentSrc:src,src,srcObject:null,id:"",className,paused:false,currentTime:1,readyState:3,duration:30,
+    getAttribute(name){return name==="title"?title:null;},
+    closest(){return null;},
+    querySelectorAll(){return [];},
+    getBoundingClientRect(){return {width:640,height:360,left:0,top:0,bottom:360};},
+    checkVisibility(){return true;}
+  });
+  const adTitleVideo=makeMedia({title:"Advertisement",src:"https://gcdn.2mdn.net/videoplayback/source/web_video_ads/1"});
+  const adSlotVideo=makeMedia({className:"ad-video",box:"ima-ad-container"});
+  const mainVideo=makeMedia({title:"Actual Film",src:"blob:https://site.example/main"});
+  const ordinary=["lead-wrapper","head-wrapper","download-container","upload-slot","vjs-adaptive"].map(box=>makeMedia({title:"Ad Astra",box}));
+  const titleOnly=makeMedia({title:"Advertisement"});
+  const hiddenAdFrame={src:"https://imasdk.googleapis.com/player/bridge",getAttribute(n){return this[n]||null;},getBoundingClientRect(){return {width:0,height:0};},checkVisibility(){return false;}};
+  const audioIframe={title:"Song",src:"https://embed.example/player/audio",getAttribute(n){return this[n]||null;},getBoundingClientRect(){return {width:300,height:40};},checkVisibility(){return true;}};
+  const adUiBox={id:"",className:"videoAdUiActionCta",getBoundingClientRect(){return {width:400,height:200};},checkVisibility(){return true;}};
+  let containers=[adUiBox];
+  const hiddenIframe={title:"Player",src:"https://embed.example/player/hidden",getAttribute(n){return this[n]||null;},getBoundingClientRect(){return {width:0,height:0};},checkVisibility(){return false;}};
+  const adIframe={title:"Advertisement",src:"https://embed.example/player/ad",getAttribute(n){return this[n]||null;},getBoundingClientRect(){return {width:640,height:360};},checkVisibility(){return true;}};
+  const realIframe={title:"Player",src:"https://embed.example/player/real",getAttribute(n){return this[n]||null;},getBoundingClientRect(){return {width:640,height:360};},checkVisibility(){return true;}};
+  const document={baseURI:"https://site.example/watch",documentElement:{},title:"Page",querySelector(){return null;},
+    querySelectorAll(selector){
+      if(selector==="video, audio")return [adTitleVideo,adSlotVideo,mainVideo,titleOnly,...ordinary];
+      if(selector==="iframe")return [hiddenIframe,hiddenIframe,hiddenAdFrame,adIframe,realIframe,audioIframe];
+      if(selector.includes('[class*="player"'))return containers;
+      return [];
+    },addEventListener(){}};
+  class Observer{observe(){}}
+  const context=vm.createContext({browser:{i18n:i18nApi(),runtime:{sendMessage(){return Promise.resolve({});},onMessage:event()}},
+    URL,document,location:{href:"https://site.example/watch",origin:"https://site.example"},MutationObserver:Observer,PerformanceObserver:Observer,
+    setTimeout,clearTimeout,setInterval(){return 1;},JSON,String,Number,Map,Set,WeakMap,WeakSet,Array,Object,Date,Math});
+  loadI18n(context);
+  vm.runInContext(source("content.js"),context,{filename:"content.js"});
+  const found=JSON.parse(vm.runInContext("JSON.stringify(players())",context));
+  assert.deepEqual(found[0].adSignals,["ad-title","request-host"]);
+  assert.deepEqual(found[1].adSignals,["player-identity","ad-container"]);
+  assert.deepEqual(found[2].adSignals,[]);
+  assert.deepEqual(found[3].adSignals,["ad-title"]);
+  const offered=JSON.parse(vm.runInContext('JSON.stringify(((nodes,seen)=>nodes.map((node,index)=>offersMedia(node,seen[index])))(queryMediaRoots("video, audio"),players()))',context));
+  assert.deepEqual(offered,[false,false,true,false,...ordinary.map(()=>true)],"an element titled only as an ad gets no button, a film in an ordinary wrapper does");
+  assert.deepEqual(found.slice(4).map(player=>player.adSignals),ordinary.map(()=>[]),"an ordinary wrapper or film title is no sign of an ad");
+  const collect=()=>JSON.parse(vm.runInContext("JSON.stringify(collectPlayerSignals())",context));
+  const signals=collect();
+  assert.equal(signals.containers,false,"ad UI containers do not count as a player container");
+  assert.deepEqual(signals.embeds.map(e=>e.url),["https://embed.example/player/real","https://embed.example/player/audio"]);
+  assert.deepEqual(signals.hiddenEmbeds,["https://embed.example/player/hidden"]);
+  containers=[adUiBox,{...adUiBox,className:"ad-free-player"}];
+  assert.equal(collect().containers,true,"a player named after having no ads is a player container");
+});

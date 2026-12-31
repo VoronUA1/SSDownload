@@ -399,15 +399,36 @@ function pathFilename(url) {
   } catch (_) { return ""; }
 }
 
+function isHlsMime(mime) {
+  return /(?:^|\/)(?:vnd\.apple\.|x-)?mpegurl\b/.test(mime);
+}
+function isDashMime(mime) {
+  return mime.includes("application/dash+xml");
+}
+// Media types that contradict a manifest file extension (such as a VMAP ad XML or HTML error page at a .m3u8 URL).
+function nonHlsMime(mime) {
+  return /^(?:text\/(?:html|xml|css|javascript)|application\/(?:xml|xhtml\+xml|json|javascript|x-javascript)|[^/]+\+(?:xml|json))$/.test(mime);
+}
+function nonDashMime(mime) {
+  return /^(?:text\/(?:html|css|javascript)|application\/(?:json|javascript|x-javascript)|[^/]+\+json)$/.test(mime);
+}
+function withoutHash(url) {
+  const value = String(url || "");
+  const index = value.indexOf("#");
+  return index === -1 ? value : value.slice(0, index);
+}
+
 function classify(url, type) {
   const parsed = safeUrl(url);
   if (!parsed) return null;
   const path = parsed.pathname.toLowerCase();
   const mime = String(type || "").toLowerCase();
+  if (isHlsMime(mime)) return { kind: "hls", label: t("kindHls") };
+  if (isDashMime(mime)) return { kind: "dash", label: t("kindDash") };
   if (technicalResource(url, mime)) return null;
   if (/\.(ts|m4s|cmfv|cmfa)$/.test(path) || /(?:^|[\/_-])(?:init|segment|frag(?:ment)?)[-_.0-9]*\.(mp4|m4v|m4a)$/.test(path) || mime === "video/mp2t") return null;
-  if (mime.includes("application/vnd.apple.mpegurl") || mime.includes("application/x-mpegurl") || /\.m3u8(?:$|[?#])/.test(url.toLowerCase())) return { kind: "hls", label: t("kindHls") };
-  if (mime.includes("application/dash+xml") || /\.mpd(?:$|[?#])/.test(url.toLowerCase())) return { kind: "dash", label: t("kindDash") };
+  if (!nonHlsMime(mime) && /\.m3u8(?:$|[?#])/.test(url.toLowerCase())) return { kind: "hls", label: t("kindHls") };
+  if (!nonDashMime(mime) && /\.mpd(?:$|[?#])/.test(url.toLowerCase())) return { kind: "dash", label: t("kindDash") };
   if (mime.startsWith("video/") || /\.(mp4|m4v|webm|mov|mkv)(?:$|[?#])/.test(url.toLowerCase())) return { kind: "video", label: mime || t("kindVideo") };
   if (mime.startsWith("audio/") || /\.(mp3|m4a|aac|ogg|opus|flac|wav)(?:$|[?#])/.test(url.toLowerCase())) return { kind: "audio", label: mime || t("kindAudio") };
   if (/\.(zip|rar|7z|pdf|exe|msi|iso|dmg|apk|epub|docx?|xlsx?|pptx?|csv|txt)$/.test(path) || /^(application\/(pdf|zip|x-7z-compressed|x-rar-compressed|octet-stream|vnd\.openxmlformats-officedocument.*))$/.test(mime)) return {kind:"file",label:t("kindFile")};
@@ -521,14 +542,19 @@ function descriptiveTitle(value, host, siteNames = []) {
   const hostLabels = host ? String(host).split(".") : [];
   if (siteNames.some(name => withoutUnreadCount(name).toLowerCase() === trimmed.toLowerCase())) return "";
   if (PLACEHOLDER_TITLE.test(trimmed)) return "";
-  if (/^(?:[a-z0-9_-]*player|(?:html5|video|audio|media)\s+player)$/i.test(trimmed)) return "";
+  if (/^(?:[a-z0-9_-]*player|(?:[\p{L}\p{N}_-]+\s+)?(?:html5|video|audio|media|embed(?:ded)?|secure|online)\s+player)$/iu.test(trimmed)) return "";
   if (/^["']:\d+["'](?:\s|$)/.test(trimmed)) return "";
   if (/^(?:video|player|embed|master|index|manifest|stream|hls|dash|service|forbidden|access denied|just a moment\.\.\.)$/i.test(trimmed)) return "";
-  if (hostLabels.some(part => part.toLowerCase() === trimmed.toLowerCase())) return "";
+  if (hostLabels.some(part => part.toLowerCase() === trimmed.toLowerCase() || `${part.toLowerCase()} player` === trimmed.toLowerCase())) return "";
   if (/\.(?:mp4|mkv|m4v|m3u8|mpd)(?:$|\s)/i.test(trimmed)) return "";
   return title;
 }
 
+// Two independent signs, or a title that says nothing but "Advertisement": ad libraries add such an
+// element before it has an address, with no other mark. offersMedia() in content.js decides alike.
+function suspectedAd(player) {
+  return player.adSignals.length >= 2 || player.adSignals.includes("ad-title");
+}
 function videoRecords(tabId) {
   const items = [...(mediaByTab.get(tabId)?.values() || [])].filter(s => ["hls","dash","video","audio","blob","webrtc"].includes(s.kind));
   const tabFrames = [...frames.values()].filter(f => f.tabId === tabId);
@@ -536,13 +562,16 @@ function videoRecords(tabId) {
   const used = new Set();
   const observedUrls = new Set([...(mediaByTab.get(tabId)?.values() || [])].map(item => item.url));
   const descendants = (item, seen = new Set()) => {
-    if (seen.has(item.url)) return seen;
-    seen.add(item.url);
-    for (const child of manifestLinks.get(manifestKey(tabId,item)) || []) descendants({url:typeof child==="string"?child:child.url,frameId:item.frameId}, seen);
+    const clean = withoutHash(item.url);
+    if (seen.has(clean)) return seen;
+    seen.add(clean);
+    if (item.url !== clean) seen.add(item.url);
+    const list = manifestLinks.get(manifestKey(tabId, item)) || (item.url !== clean ? manifestLinks.get(manifestKey(tabId, { ...item, url: clean })) : null) || [];
+    for (const child of list) descendants({url:typeof child==="string"?child:child.url,frameId:item.frameId}, seen);
     return seen;
   };
   const sameDiscoveryDocument=(left,right)=>left.documentId||right.documentId?!!left.documentId&&left.documentId===right.documentId:!left.pageUrl||!right.pageUrl||left.pageUrl===right.pageUrl;
-  const roots = items.filter(item => !items.some(parent => parent.frameId===item.frameId && sameDiscoveryDocument(parent,item) && parent.url !== item.url && descendants(parent).has(item.url)));
+  const roots = items.filter(item => !items.some(parent => parent.frameId===item.frameId && sameDiscoveryDocument(parent,item) && withoutHash(parent.url) !== withoutHash(item.url) && descendants(parent).has(withoutHash(item.url))));
   for (const frame of tabFrames) {
     const produced = result.length;
     // The tab's title belongs to the top document, which can be another site than this frame's.
@@ -569,7 +598,7 @@ function videoRecords(tabId) {
       const ambiguousChoices=choices.length?[]:((eligible.length===1 && eligible[0]===player && manifests.length>1)?manifests:direct.length>1?direct:[]);
       for (const candidate of [...choices,...ambiguousChoices]) for (const u of descendants(candidate)) used.add(`${frame.frameId}\n${u}`);
       player.urls.forEach(u => used.add(`${frame.frameId}\n${u}`));
-      const ad = player.adSignals.length >= 2;
+      const ad = suspectedAd(player);
       // General preview rule: an endless, silent player that started without the user asking is a
       // preview or an ad on any site (home-page hovers, carousels, suggestion tiles). Its page
       // address is not content, so it never becomes a candidate of its own.
@@ -577,7 +606,9 @@ function videoRecords(tabId) {
       const frameTitle=frame.pageTitle || "";
       const descriptiveFrameTitle=descriptiveTitle(frameTitle,frameHost,frame.siteNames);
       const descriptiveTabTitle=descriptiveTitle(frame.tabTitle,topHost,top?.siteNames);
-      const onePlayer=shown.filter(p=>p.urls.length || p.active || p.played).length===1;
+      const sourcedPlayers=shown.filter(p=>p.urls.length || p.active || p.played);
+      const contentPlayers=sourcedPlayers.filter(p=>!suspectedAd(p) && !(p.loop && p.muted && !p.userActivated));
+      const onePlayer=(contentPlayers.length || sourcedPlayers.length)===1;
       const distinctPlayerTitle=player.title && player.title!==frameTitle && player.title!==frame.tabTitle && !/^(?:video|player|embed|master|index|manifest|stream|hls|dash)$/i.test(player.title.trim()) && !PLACEHOLDER_TITLE.test(player.title.trim());
       const title = player.explicitTitle ? player.title : onePlayer && descriptiveFrameTitle ? frameTitle : onePlayer ? (frame.tabTitle || player.title) : distinctPlayerTitle ? player.title : t("playerTitleFallback", player.id);
       // Only a title that names content is a suggestion for the file name (see suggestedFilename).
@@ -719,8 +750,9 @@ async function ancestorUrl(tabId, frameId) {
 }
 
 function relatedRole(tabId,frameId,url) {
+  const clean=withoutHash(url);
   for(const [key,relations] of manifestLinks) if(key.startsWith(`${tabId}\n${frameId}\n`)) {
-    const relation=relations.find(item=>(typeof item==="string"?item:item.url)===url);
+    const relation=relations.find(item=>withoutHash(typeof item==="string"?item:item.url)===clean);
     if(relation) return typeof relation==="string"?"variant":relation.role;
   }
   return null;
@@ -748,8 +780,9 @@ function requestContextView(context) {
 }
 function latestRequestContext(tabId,frameId,documentId,url) {
   const frame=frames.get(`${tabId}\n${frameId}`);
+  const clean=withoutHash(url);
   for(const context of [...requestContexts.values()].reverse()) {
-    if(context.tabId!==tabId || context.frameId!==frameId || context.url!==url || Date.now()-context.observedAt>REQUEST_CONTEXT_MAX_AGE) continue;
+    if(context.tabId!==tabId || context.frameId!==frameId || withoutHash(context.url)!==clean || Date.now()-context.observedAt>REQUEST_CONTEXT_MAX_AGE) continue;
     if(documentId ? context.documentId!==documentId : !frame?.url || context.documentUrl!==frame.url) continue;
     return context;
   }
@@ -830,13 +863,15 @@ function observedSourceContext(tabId, sender, sourceUrl, pageUrl) {
   const frameId=sender.frameId || 0;
   const frame=frames.get(`${tabId}\n${frameId}`);
   const documentId=sender.documentId || frame?.documentId;
+  const clean=withoutHash(sourceUrl);
   for(const context of [...requestContexts.values()].reverse()) {
-    if(context.tabId!==tabId || context.frameId!==frameId || context.url!==sourceUrl || hasNoContent(context.status)
+    if(context.tabId!==tabId || context.frameId!==frameId || withoutHash(context.url)!==clean || hasNoContent(context.status)
       || Date.now()-context.observedAt>REQUEST_CONTEXT_MAX_AGE || context.observedAt<(frame?.since || 0)) continue;
     if(context.documentId ? context.documentId!==documentId
       : !pageUrl || context.documentUrl!==pageUrl) continue;
     return {requestHeaders:{...context.headers},requestContext:requestContextView(context),
-      contextRevision:`${context.observedAt}:${context.requestId}`,contextAgeMs:Math.max(0,Date.now()-context.observedAt),networkStatus:context.status};
+      contextRevision:`${context.observedAt}:${context.requestId}`,contextAgeMs:Math.max(0,Date.now()-context.observedAt),
+      networkStatus:context.status,observedContentType:context.contentType||""};
   }
   return {};
 }
@@ -894,11 +929,14 @@ function record(tabId, item) {
 }
 
 function relationRoles(tabId,item,roles=new Map(),seen=new Set()) {
-  if(seen.has(item.url)) return roles;
-  seen.add(item.url);
-  for(const relation of manifestLinks.get(manifestKey(tabId,item)) || []) {
+  const clean=withoutHash(item.url);
+  if(seen.has(clean)) return roles;
+  seen.add(clean);
+  const list=manifestLinks.get(manifestKey(tabId,item)) || (item.url!==clean ? manifestLinks.get(manifestKey(tabId,{...item,url:clean})) : null) || [];
+  for(const relation of list) {
     const url=typeof relation==="string"?relation:relation.url, role=typeof relation==="string"?"variant":relation.role;
-    if(!roles.has(url)) roles.set(url,role);
+    const childClean=withoutHash(url);
+    if(!roles.has(childClean)) roles.set(childClean,role);
     relationRoles(tabId,{url,frameId:item.frameId},roles,seen);
   }
   return roles;
@@ -934,7 +972,7 @@ function publicSource(tabId,item) {
       if(matchesSubFrameContext(tabId,item,context) && (!latestSubFrame || Number(context.observedAt||0)>=Number(latestSubFrame.observedAt||0))) latestSubFrame=context;
       continue;
     }
-    const role=context.url===item.url?"root":roles.get(context.url);
+    const role=withoutHash(context.url)===withoutHash(item.url)?"root":roles.get(withoutHash(context.url));
     if(role) add(context,role,context.headers);
   }
   if(latestSubFrame) add(latestSubFrame,"root",latestSubFrame.headers,true);
@@ -968,11 +1006,11 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
   }
   let requestContext=requestContexts.get(`${details.tabId}\n${details.requestId}`);
   if(!requestContext && !["main_frame","sub_frame"].includes(details.type)) requestContext=rememberUnavailableContext(details);
-  if(requestContext && requestContext.url===details.url) { requestContext.status=details.statusCode; requestContext.role=relatedRole(details.tabId,details.frameId,details.url)||requestContext.role; }
+  const mime = contentType(details.responseHeaders);
+  if(requestContext && requestContext.url===details.url) { requestContext.status=details.statusCode; requestContext.contentType=[401,403].includes(details.statusCode)?"":mime; requestContext.role=relatedRole(details.tabId,details.frameId,details.url)||requestContext.role; }
   const sizeHeader=(details.responseHeaders||[]).find(header=>header.name.toLowerCase()==="content-length");
   const size=Number(sizeHeader?.value);
-  const mime = contentType(details.responseHeaders);
-  if (technicalResource(details.url, mime) || ["init","segment"].includes(relatedRole(details.tabId,details.frameId,details.url))) return;
+  if ((!(isHlsMime(mime) || isDashMime(mime)) && technicalResource(details.url, mime)) || ["init","segment"].includes(relatedRole(details.tabId,details.frameId,details.url))) return;
   if (details.statusCode < 200 || details.statusCode >= 300) return;
   const suggested = dispositionFilename(details.responseHeaders);
   let classification = classify(details.url, mime) || (suggested && safeUrl(details.url) ? {kind:"file",label:t("kindFile")} : null);
@@ -1564,19 +1602,26 @@ async function sessionMetadata(tabId, item) {
 // count, and neither does the signal of a document that lists it or of the top document. Suspected
 // advertisements, previews and players that cannot be downloaded name no video the user acted on.
 async function topPageUrl(tabId, item) {
-  if (!Number.isInteger(item.frameId) || item.frameId === 0) return null;
-  const frameHref = safeUrl(item.pageUrl)?.href;
   const isEmbed = record => String(record.videoId).includes(":embed:");
+  const embed = isEmbed(item);
+  if (!Number.isInteger(item.frameId) || (item.frameId === 0 && !embed)) return null;
+  const targetHref = safeUrl(embed ? item.url : item.pageUrl)?.href;
   const records = videoRecords(tabId);
-  const listsFrame = record => isEmbed(record) && frameHref && safeUrl(record.url)?.href === frameHref;
+  const listsFrame = record => isEmbed(record) && targetHref && safeUrl(record.url)?.href === targetHref;
+  const targetFrame = record => embed && record.frameId !== 0 && targetHref && safeUrl(record.pageUrl)?.href === targetHref;
   const listing = new Set(records.filter(listsFrame).map(record => record.frameId));
-  const elsewhere = records.some(record => record.frameId !== item.frameId && !listsFrame(record)
+  const elsewhere = records.some(record => (embed ? record.videoId !== item.videoId && !targetFrame(record) : record.frameId !== item.frameId && !listsFrame(record))
     && record.suspectedAd !== true && record.preview !== true && record.downloadable === true
     && (record.playerId != null || record.unassociated || isEmbed(record) || (record.frameId !== 0 && !listing.has(record.frameId))));
-  if (elsewhere) return null;
+  // An embed that is hidden now, as in a closed tab of the page, is no source to offer, but the
+  // page's video could be that one.
+  const hiddenElsewhere = [...frames.values()].some(frame => frame.tabId === tabId
+    && frame.hiddenEmbeds?.some(url => url !== targetHref));
+  if (elsewhere || hiddenElsewhere) return null;
   try {
     const top = safeUrl((await invoke(api.tabs, "get", tabId))?.url)?.href || null;
-    return top && top !== safeUrl(item.pageUrl)?.href ? top : null;
+    const ownHref = safeUrl(embed ? item.url : item.pageUrl)?.href;
+    return top && top !== ownHref ? top : null;
   } catch (_) { return null; }
 }
 async function mediaRequest(tabId, item, session, kind, pageHtml) {
@@ -2062,7 +2107,7 @@ async function handleContentMessage(message, sender) {
     const documentId = String(sender.documentId || message.documentId || "").slice(0,100);
     // The app would fetch a subtitle from inside the user's network, where a public page cannot reach.
     const inNetwork=privateHost(new URL(frameUrl).hostname);
-    const allowedAdSignals=new Set(["player-identity","ad-container","request-host","promotional-link","playback-pattern","skip-control"]);
+    const allowedAdSignals=new Set(["player-identity","ad-title","ad-container","request-host","promotional-link","playback-pattern","skip-control"]);
     const players = message.players.slice(0,100).map(p => {
       const id=String(p.id).slice(0,100);
       const tracks=(Array.isArray(p.tracks)?p.tracks:[]).slice(0,32).flatMap(track=>{
@@ -2127,9 +2172,12 @@ async function handleContentMessage(message, sender) {
       ? (embeds.length || declared.containers === true || declared.playerScripts === true
         ? {embeds,containers:declared.containers===true,playerScripts:declared.playerScripts===true} : null)
       : (otherDocument || moved ? null : previous?.playerSignals ?? null);
+    const hiddenEmbeds = declared
+      ? (Array.isArray(declared.hiddenEmbeds)?declared.hiddenEmbeds:[]).slice(0,4).flatMap(value=>safeUrl(value)?.href ?? [])
+      : (otherDocument || moved ? [] : previous?.hiddenEmbeds ?? []);
     const pending = pendingCapabilities.get(key);
     const siteNames=(Array.isArray(message.siteNames)?message.siteNames:[]).filter(name=>typeof name==="string").slice(0,4).map(name=>name.slice(0,120));
-    frames.set(key, {tabId, frameId, documentId, url:frameUrl, opaque:sender.origin==="null", players,responseStatus,playerSignals,
+    frames.set(key, {tabId, frameId, documentId, url:frameUrl, opaque:sender.origin==="null", players,responseStatus,playerSignals,hiddenEmbeds,
       pageTitle:String(message.pageTitle||"").slice(0,180), tabTitle:String(sender.tab.title||"").slice(0,180), tabHost:urlHost(sender.tab.url)||"", siteNames,
       observationCapabilities:(!otherDocument ? previous?.observationCapabilities : null)
         || (pending?.documentId === documentId ? pending.capabilities : null),
@@ -2182,16 +2230,18 @@ async function handleContentMessage(message, sender) {
         });
         continue;
       }
-      const classification = classify(sourceUrl, source.contentType) || (source.kind === "file" && safeUrl(sourceUrl) ? {kind:"file",label:t("kindFile")} : null);
+      const { observedContentType, ...observed } = observedSourceContext(tabId, sender, sourceUrl, pageUrl || safeUrl(sender.url)?.href);
+      const playerOwnsSource=!!sourcePlayer && sourcePlayer.urls.includes(sourceUrl);
+      // A player that loads the address itself is stronger evidence than a mislabelled answer.
+      const effectiveType = source.contentType || (!playerOwnsSource && observedContentType) || "";
+      const classification = classify(sourceUrl, effectiveType) || (source.kind === "file" && safeUrl(sourceUrl) ? {kind:"file",label:t("kindFile")} : null);
       if (classification) {
-        const observed=observedSourceContext(tabId, sender, sourceUrl, pageUrl || safeUrl(sender.url)?.href);
-        const playerOwnsSource=!!sourcePlayer && sourcePlayer.urls.includes(sourceUrl);
         if(!playerOwnsSource && !observed.requestContext && source.kind!=="file") continue;
         record(tabId, {
           url: sourceUrl,
           kind: classification.kind,
           label: classification.label,
-          contentType: String(source.contentType || ""),
+          contentType: String(effectiveType),
           filename: String(source.filename || "").slice(0,180),
           source: "page",
           ...sourceIdentity,
@@ -2266,7 +2316,8 @@ async function handleContentMessage(message, sender) {
   }
   if(message.event==="manifest" && message.manifest && safeUrl(message.manifest.url)) {
     const frameId=sender.frameId||0, documentId=sender.documentId||frames.get(`${tabId}\n${frameId}`)?.documentId;
-    const knownItem=[...(mediaByTab.get(tabId)?.values()||[])].some(item=>item.frameId===frameId && item.url===message.manifest.url && (!documentId || !item.documentId || item.documentId===documentId));
+    const cleanUrl=withoutHash(message.manifest.url);
+    const knownItem=[...(mediaByTab.get(tabId)?.values()||[])].some(item=>item.frameId===frameId && withoutHash(item.url)===cleanUrl && (!documentId || !item.documentId || item.documentId===documentId));
     const knownRequest=latestRequestContext(tabId,frameId,documentId,message.manifest.url);
     if(!knownItem && !knownRequest) return;
     const supplied=Array.isArray(message.manifest.relations)?message.manifest.relations:Array.isArray(message.manifest.children)?message.manifest.children:[];

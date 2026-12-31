@@ -501,6 +501,8 @@ test("only a page whose player gave no source tells the desktop so, not every pa
     return h.calls("log").flatMap(action => action.request.events).filter(entry => entry.event === "ext.observe.limit").map(entry => entry.detail);
   };
   assert.deepEqual(await limits({}), []);
+  assert.deepEqual(await limits({ signals: { embeds: [], hiddenEmbeds: ["https://player.example/embed/1"], containers: false, playerScripts: false } }), [],
+    "a hidden embed is no player that failed");
   const [detail, ...more] = await limits({ players: [player({ urls: [], active: false, visible: false })] });
   assert.match(detail, /players=1\b/);
   assert.deepEqual(more, []);

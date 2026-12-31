@@ -3309,6 +3309,7 @@ test("a page scan reports player markup and keeps only resolvable embed addresse
       { url: "https://player.example/embed/one", title: "Bölüm 1" },
       { url: "https://site.example/embed/two", title: "" }
     ],
+    hiddenEmbeds: [],
     containers: true,
     playerScripts: true
   });
@@ -3327,7 +3328,7 @@ test("embed signals stay bounded to four addresses with a clipped title", () => 
     "https://player.example/embed/2", "https://player.example/embed/3"
   ]);
   // A page carrying no player markup at all reports an empty, false signal set.
-  assert.deepEqual(scanSignals(), { embeds: [], containers: false, playerScripts: false });
+  assert.deepEqual(scanSignals(), { embeds: [], hiddenEmbeds: [], containers: false, playerScripts: false });
 });
 
 test("an MSE player without captured media stays downloadable through the page address",async()=>{
@@ -4229,4 +4230,154 @@ test("top_page_url ignores suspected ads, muted previews and non-downloadable re
   await h.content({ ...message, event: "download-video", mediaKind: "video", playerId: "inner" }, 7, 2);
   const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
   assert.equal(handoff?.action?.request?.top_page_url, top);
+});
+
+test("non-manifest MIME types at a .m3u8 URL are ignored on network and resource reports while audio/mpegurl is HLS", async () => {
+  const h = backgroundHarness();
+  const pageUrl = "https://site.example/watch";
+  const xmlUrl = "https://ads.example/manifest/video.m3u8?ad=1";
+  const hlsUrl = "https://cdn.example/live/stream";
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "doc-1", pageUrl, pageTitle: "Film",
+    players: [{ id: "p1", title: "Film", urls: ["blob:https://site.example/player"], active: true }], sources: [] });
+  await h.events.beforeHeaders.listeners[0]({ tabId: 7, frameId: 0, documentId: "doc-1", documentUrl: pageUrl, type: "xmlhttprequest", url: xmlUrl, requestId: "r-xml", requestHeaders: [] });
+  await h.events.headers.listeners[0]({ tabId: 7, frameId: 0, documentId: "doc-1", documentUrl: pageUrl, type: "xmlhttprequest", url: xmlUrl, requestId: "r-xml", statusCode: 200,
+    responseHeaders: [{ name: "Content-Type", value: "application/xml" }] });
+  // PerformanceObserver reports the same URL without Content-Type; the observed XML MIME must still block it.
+  await h.content({ channel: "ssdownload-content", event: "resource", documentId: "doc-1", pageUrl, sources: [{ url: xmlUrl, contentType: "", kind: "url", pageUrl }] });
+  await h.events.headers.listeners[0]({ tabId: 7, frameId: 0, documentId: "doc-1", documentUrl: pageUrl, type: "xmlhttprequest", url: hlsUrl, requestId: "r-hls", statusCode: 200,
+    responseHeaders: [{ name: "Content-Type", value: "audio/mpegurl" }] });
+  const state = await h.state(7);
+  assert.equal(state.candidates.length, 0);
+  assert.deepEqual(state.videos.map(item => [item.kind, item.url, item.inferred]), [["hls", hlsUrl, true]]);
+});
+
+test("a disguised-extension manifest verified by the page observer is kept as HLS while plain images stay ignored", async () => {
+  const h = backgroundHarness();
+  const pageUrl = "https://site.example/watch";
+  const manifestUrl = "https://cdn.example/master.png";
+  const imageUrl = "https://cdn.example/poster.png";
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "doc-1", pageUrl, pageTitle: "Film",
+    players: [{ id: "p1", title: "Film", urls: ["blob:https://site.example/player"], active: true }], sources: [] });
+  for (const [id, url] of [["r-m", manifestUrl], ["r-i", imageUrl]]) {
+    await h.events.beforeHeaders.listeners[0]({ tabId: 7, frameId: 0, documentId: "doc-1", documentUrl: pageUrl, type: "xmlhttprequest", url, requestId: id, requestHeaders: [] });
+    await h.events.headers.listeners[0]({ tabId: 7, frameId: 0, documentId: "doc-1", documentUrl: pageUrl, type: "xmlhttprequest", url, requestId: id, statusCode: 200,
+      responseHeaders: [{ name: "Content-Type", value: "image/png" }] });
+  }
+  await h.content({ channel: "ssdownload-content", event: "manifest", documentId: "doc-1", pageUrl,
+    manifest: { url: manifestUrl, kind: "hls", relations: [] },
+    sources: [{ url: manifestUrl, contentType: "application/vnd.apple.mpegurl", pageUrl }] });
+  const state = await h.state(7);
+  assert.deepEqual(state.videos.map(item => [item.kind, item.url, item.inferred]), [["hls", manifestUrl, true]]);
+  assert.ok(!state.items.some(item => item.url === imageUrl));
+});
+
+test("manifest parent-child links still collapse when variant URLs carry a fragment", async () => {
+  const h = backgroundHarness();
+  const pageUrl = "https://site.example/watch";
+  const master = "https://cdn.example/master.m3u8";
+  const variant = "https://cdn.example/hd.m3u8";
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "doc-1", pageUrl, pageTitle: "Film",
+    players: [{ id: "p1", title: "Film", urls: ["blob:https://site.example/player"], active: true }], sources: [] });
+  for (const [id, url] of [["r-1", master], ["r-2", variant]]) {
+    await h.events.headers.listeners[0]({ tabId: 7, frameId: 0, documentId: "doc-1", documentUrl: pageUrl, type: "xmlhttprequest", url, requestId: id, statusCode: 200,
+      responseHeaders: [{ name: "Content-Type", value: "application/vnd.apple.mpegurl" }] });
+  }
+  await h.content({ channel: "ssdownload-content", event: "manifest", documentId: "doc-1", pageUrl,
+    manifest: { url: master, kind: "hls", relations: [{ url: `${variant}#cell=cf3`, role: "variant" }] }, sources: [] });
+  const state = await h.state(7);
+  assert.equal(state.candidates.length, 0);
+  assert.deepEqual(state.videos.map(item => [item.url, item.inferred]), [[master, true]]);
+});
+
+test("generic branded player frame titles fall back to the tab title even beside ad players", async () => {
+  const top = "https://site.example/watch/42";
+  const h = backgroundHarness({ tabUrl: top });
+  const frameUrl = "https://player.example/shell.html";
+  const manifestUrl = "https://cdn.example/film.m3u8";
+  await h.events.headers.listeners[0]({ tabId: 7, frameId: 2, documentId: "df", documentUrl: frameUrl, type: "xmlhttprequest", url: manifestUrl, requestId: "r-1", statusCode: 200,
+    responseHeaders: [{ name: "Content-Type", value: "application/vnd.apple.mpegurl" }] });
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "df", pageUrl: frameUrl, pageTitle: "Brand Video Player",
+    players: [
+      { id: "main", title: "Brand Video Player", urls: ["blob:https://player.example/main"], active: true },
+      { id: "ad", title: "Advertisement", explicitTitle: true, urls: ["https://ads.example/ad.mp4"], active: false, played: true, adSignals: ["player-identity", "ad-title"] }
+    ], sources: [] }, 7, 2, "Actual Film Title");
+  const state = await h.state(7);
+  assert.equal(state.videos.length, 1);
+  assert.equal(state.videos[0].url, manifestUrl);
+  assert.equal(state.videos[0].title, "Actual Film Title");
+  assert.equal(state.videos[0].titleSource, "tab");
+});
+
+test("ad elements known only by their title leave the film its name and are marked as ads", async () => {
+  const h = backgroundHarness();
+  const film = "https://cdn.example/film.mp4";
+  const ad = id => ({ id, title: "Advertisement", explicitTitle: true, urls: [`https://cdn.example/${id}.mp4`], active: false, played: true, adSignals: ["ad-title"] });
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "doc-1", pageUrl: "https://site.example/watch", pageTitle: "Dog digs a snow fort",
+    players: [{ id: "main", title: "", urls: [film], active: true }, ad("ad-1"), ad("ad-2")], sources: [{ url: film, contentType: "video/mp4", kind: "url", playerId: "main" }] });
+  const { videos } = await h.state(7);
+  assert.deepEqual(videos.filter(item => !item.suspectedAd).map(item => [item.url, item.title]), [[film, "Dog digs a snow fort"]]);
+});
+
+test("a page answered at a .m3u8 address hides it unless the request was refused or a player owns the address", async () => {
+  const pageUrl = "https://site.example/watch";
+  const url = "https://cdn.example/film.m3u8";
+  const offered = async ({ statusCode, owned }) => {
+    const h = backgroundHarness();
+    const request = { tabId: 7, frameId: 0, documentId: "doc-1", documentUrl: pageUrl, type: "xmlhttprequest", url, requestId: "r-1" };
+    await h.events.beforeHeaders.listeners[0]({ ...request, requestHeaders: [] });
+    await h.events.headers.listeners[0]({ ...request, statusCode, responseHeaders: [{ name: "Content-Type", value: "text/html" }] });
+    await h.content({ channel: "ssdownload-content", event: "scan", documentId: "doc-1", pageUrl, pageTitle: "Film",
+      players: [{ id: "p1", title: "Film", urls: [owned ? url : "blob:https://site.example/player"], active: true }],
+      sources: [{ url, contentType: "", kind: "url", pageUrl, ...(owned ? { playerId: "p1" } : {}) }] });
+    return (await h.state(7)).videos.map(item => [item.kind, item.url]);
+  };
+  assert.deepEqual(await offered({ statusCode: 200, owned: false }), [["page", pageUrl]]);
+  assert.deepEqual(await offered({ statusCode: 404, owned: false }), [["page", pageUrl]]);
+  // The page of a refused request describes the refusal, not the address.
+  assert.deepEqual(await offered({ statusCode: 401, owned: false }), [["hls", url]]);
+  assert.deepEqual(await offered({ statusCode: 403, owned: false }), [["hls", url]]);
+  assert.deepEqual(await offered({ statusCode: 200, owned: true }), [["hls", url]]);
+});
+
+test("a hidden second embed withholds top_page_url without being offered", async () => {
+  const top = "https://site.example/watch/99";
+  const shown = "https://player.example/player/shell.html";
+  const hidden = "https://other.example/player/second.html";
+  const handedOver = async hiddenEmbeds => {
+    const h = backgroundHarness({ tabUrl: top });
+    await h.content({ channel: "ssdownload-content", event: "scan", documentId: "dt", pageUrl: top, pageTitle: "Film", players: [], sources: [],
+      playerSignals: { embeds: [{ url: shown, title: "One" }], hiddenEmbeds, containers: false, playerScripts: false } });
+    const videos = (await h.state(7)).videos;
+    assert.ok(!videos.some(item => item.url === hidden));
+    await h.menu(`ssdownload-candidate:${videos.find(item => item.url === shown).videoId}`, { tab: { id: 7, url: top } });
+    return h.nativeRequests.find(request => request?.action?.type === "browser_media").action.request.top_page_url;
+  };
+  assert.equal(await handedOver([]), top);
+  assert.equal(await handedOver([shown]), top);
+  assert.equal(await handedOver([hidden]), undefined);
+});
+
+test("a lone embed candidate receives top_page_url fallback while multiple embeds do not", async () => {
+  const top = "https://site.example/watch/99";
+  const embedOne = "https://player.example/player/shell.html";
+  const embedTwo = "https://other.example/player/second.html";
+  const single = backgroundHarness({ tabUrl: top });
+  await single.content({ channel: "ssdownload-content", event: "scan", documentId: "dt", pageUrl: top, pageTitle: "Film", players: [], sources: [],
+    playerSignals: { embeds: [{ url: embedOne, title: "Brand Video Player" }], containers: true, playerScripts: false } });
+  await single.content({ channel: "ssdownload-content", event: "scan", documentId: "df", pageUrl: embedOne, pageTitle: "Brand Video Player",
+    players: [{ id: "p1", title: "Brand Video Player", urls: ["blob:https://player.example/p1"], active: true }], sources: [] }, 7, 2);
+  const embedRecord = (await single.state(7)).videos.find(item => String(item.videoId).includes(":embed:"));
+  assert.ok(embedRecord);
+  await single.menu(`ssdownload-candidate:${embedRecord.videoId}`, { tab: { id: 7, url: top } });
+  const handoff = single.nativeRequests.find(request => request?.action?.type === "browser_media");
+  assert.equal(handoff?.action?.request?.url, embedOne);
+  assert.equal(handoff?.action?.request?.top_page_url, top);
+
+  const multi = backgroundHarness({ tabUrl: top });
+  await multi.content({ channel: "ssdownload-content", event: "scan", documentId: "dt", pageUrl: top, pageTitle: "Film", players: [], sources: [],
+    playerSignals: { embeds: [{ url: embedOne, title: "One" }, { url: embedTwo, title: "Two" }], containers: true, playerScripts: false } });
+  const firstEmbed = (await multi.state(7)).videos.find(item => String(item.videoId).includes(":embed:") && item.url === embedOne);
+  await multi.menu(`ssdownload-candidate:${firstEmbed.videoId}`, { tab: { id: 7, url: top } });
+  const multiHandoff = multi.nativeRequests.find(request => request?.action?.type === "browser_media");
+  assert.equal(multiHandoff?.action?.request?.top_page_url, undefined);
 });
