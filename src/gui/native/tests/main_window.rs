@@ -15,6 +15,7 @@ mod browser_ask;
 mod details;
 mod page_links;
 mod painting;
+mod updates;
 
 /// The class of the popup menus the system shows.
 const CLASS_MENU: &str = "#32768";
@@ -337,11 +338,56 @@ unsafe fn links_offered_by(open: impl FnOnce()) -> Option<String> {
 
 /// The name and the role assistive technology reads from a window.
 pub(super) unsafe fn announced(hwnd: HWND) -> (String, u32) {
-    use windows_sys::Win32::System::Variant::{VARIANT, VT_I4};
+    use windows_sys::Win32::System::Variant::VARIANT;
+    type GetRole = unsafe extern "system" fn(*mut c_void, VARIANT, *mut VARIANT) -> i32;
+    let role = with_accessible(hwnd, |object, this| {
+        let get_role: GetRole = std::mem::transmute(accessible_method(object, 13));
+        let mut role: VARIANT = zeroed();
+        get_role(object, this, &mut role);
+        role.Anonymous.Anonymous.Anonymous.lVal as u32
+    });
+    (accessible_text(hwnd, 10), role)
+}
+
+/// The description assistive technology reads from a window.
+unsafe fn accessible_description(hwnd: HWND) -> String {
+    accessible_text(hwnd, 12)
+}
+
+/// The text that the method `slot` of the accessible object of a window gives.
+unsafe fn accessible_text(hwnd: HWND, slot: usize) -> String {
+    use windows_sys::Win32::System::Variant::VARIANT;
+    type GetText = unsafe extern "system" fn(*mut c_void, VARIANT, *mut *mut u16) -> i32;
+    let mut text: *mut u16 = null_mut();
+    with_accessible(hwnd, |object, this| {
+        let get_text: GetText = std::mem::transmute(accessible_method(object, slot));
+        get_text(object, this, &mut text);
+    });
+    let mut length = 0;
+    while !text.is_null() && *text.add(length) != 0 {
+        length += 1;
+    }
+    let value = if text.is_null() {
+        String::new()
+    } else {
+        String::from_utf16_lossy(std::slice::from_raw_parts(text, length))
+    };
+    SysFreeString(text);
+    value
+}
+
+unsafe fn accessible_method(object: *mut c_void, slot: usize) -> usize {
+    *(*(object as *const *const usize)).add(slot)
+}
+
+/// Runs `body` with the accessible object of a window and the variant that names the window itself.
+unsafe fn with_accessible<T>(
+    hwnd: HWND,
+    body: impl FnOnce(*mut c_void, windows_sys::Win32::System::Variant::VARIANT) -> T,
+) -> T {
+    use windows_sys::Win32::System::Variant::VT_I4;
     use windows_sys::Win32::UI::Accessibility::AccessibleObjectFromWindow;
     const IID_IACCESSIBLE: GUID = GUID::from_u128(0x618736e0_3c3d_11cf_810c_00aa00389b71);
-    type GetName = unsafe extern "system" fn(*mut c_void, VARIANT, *mut *mut u16) -> i32;
-    type GetRole = unsafe extern "system" fn(*mut c_void, VARIANT, *mut VARIANT) -> i32;
     type Release = unsafe extern "system" fn(*mut c_void) -> u32;
 
     let mut object: *mut c_void = null_mut();
@@ -349,28 +395,13 @@ pub(super) unsafe fn announced(hwnd: HWND) -> (String, u32) {
         AccessibleObjectFromWindow(hwnd, OBJID_CLIENT as u32, &IID_IACCESSIBLE, &mut object) >= 0,
         "the window has an accessible object"
     );
-    let vtable = *(object as *const *const usize);
-    let get_name: GetName = std::mem::transmute(*vtable.add(10));
-    let get_role: GetRole = std::mem::transmute(*vtable.add(13));
-    let release: Release = std::mem::transmute(*vtable.add(2));
-    let mut this: VARIANT = zeroed();
-    this.Anonymous.Anonymous.vt = VT_I4;
-    let mut name: *mut u16 = null_mut();
-    get_name(object, this, &mut name);
-    let mut role: VARIANT = zeroed();
-    get_role(object, this, &mut role);
+    let mut this = zeroed();
+    let own: &mut windows_sys::Win32::System::Variant::VARIANT = &mut this;
+    own.Anonymous.Anonymous.vt = VT_I4;
+    let result = body(object, this);
+    let release: Release = std::mem::transmute(accessible_method(object, 2));
     release(object);
-    let mut length = 0;
-    while !name.is_null() && *name.add(length) != 0 {
-        length += 1;
-    }
-    let value = if name.is_null() {
-        String::new()
-    } else {
-        String::from_utf16_lossy(std::slice::from_raw_parts(name, length))
-    };
-    SysFreeString(name);
-    (value, role.Anonymous.Anonymous.Anonymous.lVal as u32)
+    result
 }
 
 /// Another window, which a test makes the active one.

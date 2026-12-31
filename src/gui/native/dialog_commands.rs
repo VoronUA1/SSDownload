@@ -848,7 +848,7 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                 apply_settings_mode(dlg, f);
             }
             ID_SETTINGS_CHECK_UPDATES => {
-                crate::update::check_now(dlg.app.clone());
+                check_for_updates(&dlg.app);
             }
             S_TAKEOVER_DEFAULT => set_text(
                 f.takeover_types,

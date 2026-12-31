@@ -9,7 +9,7 @@ use ssdownload::{
     install, logging,
     model::*,
     paths::AppPaths,
-    update::{process_age, WatchedStart},
+    update::{self, process_age, WatchedStart},
 };
 use std::{
     io::{self, Read, Write},
@@ -396,6 +396,7 @@ fn run(args: &[String]) -> Result<()> {
     bridge::repair_registration(&app);
     let result = gui::run(app.clone(), has(args, "--background"));
     app.shutdown();
+    update::install_on_exit(&app);
     result
 }
 

@@ -9,6 +9,7 @@ use crate::{
         ONBOARDING_VERSION,
     },
     tools::{without_component_names, OwnText},
+    update::{UpdateProgress, UpdateView},
 };
 use anyhow::{bail, Result};
 use chrono::{Local, NaiveDateTime, TimeZone};
@@ -610,19 +611,21 @@ struct MainUi {
     /// settings change rebuilds it exactly once.
     ui_mode: UiMode,
     debug_mode: bool,
-    /// Bottom-right progress of the background work the application reports on
-    /// its own (the dependency install and a running update): what each has
-    /// already told the user, so a repaint never repeats it.
+    /// Bottom-right progress of the dependency install, which the application starts on
+    /// its own: what it has already told the user, so a repaint never repeats it.
     dependency_notice: ProgressNotice,
-    update_notice: ProgressNotice,
+    /// Whether an update is on its way, which its window and the status line show.
+    update_busy: bool,
+    /// Whether the user has been told that the update waits for a restart.
+    update_ready: bool,
     /// Menu bar item the keyboard or the mouse has hot, -1 when none.
     menu_hot: i32,
     /// True while a popup the bar owns is tracking: the item that opened it
     /// keeps its highlight even after the cursor moved into the popup.
     menu_open: bool,
-    /// The update version the Yardım menu and the title currently announce; a
-    /// check that finishes after the window exists changes it.
-    update_version: Option<String>,
+    /// The update the Yardım menu and the title currently announce, and whether it waits for a
+    /// restart; a check that finishes after the window exists changes it.
+    update_version: Option<(String, bool)>,
     /// Keyboard hint mode: Windows only underlines menu mnemonics while the
     /// user is working the bar from the keyboard (Alt held, or a menu open
     /// after Alt), so the strip tracks the same state.
@@ -1446,6 +1449,7 @@ pub fn run(app: App, start_hidden: bool) -> Result<()> {
         if IsWindow(hwnd) != 0 {
             DestroyWindow(hwnd);
         }
+        close_cards();
         drop(Box::from_raw(raw));
         drop(ole);
         Ok(())
@@ -1459,6 +1463,7 @@ unsafe fn create_main_window(
     snapshot: &AppSnapshot,
     management_capable: bool,
 ) -> Result<(*mut MainUi, HWND)> {
+    let update_version = crate::update::announced(&app);
     let state = Box::new(MainUi {
         commands: Commands::start(app.clone()),
         app,
@@ -1524,10 +1529,11 @@ unsafe fn create_main_window(
         ui_mode: UiMode::parse(&snapshot.settings.ui_mode),
         debug_mode: snapshot.settings.debug_mode,
         dependency_notice: ProgressNotice::default(),
-        update_notice: ProgressNotice::default(),
+        update_busy: false,
+        update_ready: false,
         menu_hot: -1,
         menu_open: false,
-        update_version: crate::update::available_version(),
+        update_version,
         menu_hint: false,
         management_capable,
         exiting: false,
@@ -2359,6 +2365,7 @@ unsafe extern "system" fn main_proc(
                 ))
                 .as_ptr(),
             );
+            ui.app.updates().withdraw();
             begin_exit(ui);
             ShutdownBlockReasonDestroy(hwnd);
             force_owned_dialogs(hwnd);
@@ -3312,7 +3319,10 @@ unsafe fn create_classic_controls(ui: &mut MainUi) {
     );
     apply_font(ui.status, ui.font);
     subclass(ui.status, status_proc);
-    SetMenu(ui.hwnd, create_main_menu(ui.ui_mode, ui.debug_mode));
+    SetMenu(
+        ui.hwnd,
+        create_main_menu(ui.ui_mode, ui.debug_mode, ui.update_version.as_ref()),
+    );
 }
 
 /// The Modern main window: owner-drawn command buttons with icons, the search
@@ -3424,7 +3434,7 @@ unsafe fn create_modern_controls(ui: &mut MainUi) {
     // A menu bar measures its items with the menu font, so the bar has to carry
     // the same font the strip paints with; otherwise every caption outgrows its
     // item rect and the last letter is clipped. `apply_main_metrics` sets it.
-    let menu = create_main_menu(ui.ui_mode, ui.debug_mode);
+    let menu = create_main_menu(ui.ui_mode, ui.debug_mode, ui.update_version.as_ref());
     SetMenu(ui.hwnd, menu);
     apply_main_metrics(ui);
 }
@@ -3444,7 +3454,7 @@ unsafe fn name_main_controls(ui: &MainUi) {
 
 /// Menu bar in the order standard Windows applications use. Mnemonics are
 /// unique inside each menu; dialog openers keep the trailing ellipsis.
-unsafe fn create_main_menu(mode: UiMode, debug: bool) -> HMENU {
+unsafe fn create_main_menu(mode: UiMode, debug: bool, update: Option<&(String, bool)>) -> HMENU {
     let bar = CreateMenu();
     let file = CreatePopupMenu();
     append(
@@ -3714,16 +3724,21 @@ unsafe fn create_main_menu(mode: UiMode, debug: bool) -> HMENU {
         ID_UPDATE_CHECK,
         crate::i18n::ui("&Güncellemeleri denetle...", "&Check for updates..."),
     );
-    if let Some(version) = crate::update::available_version() {
-        append(
-            help,
-            ID_INSTALL_UPDATE,
-            &crate::i18n::ui_format!(
+    if let Some((version, waits)) = update {
+        let label = if *waits {
+            crate::i18n::ui_format!(
+                "Yeniden başlatıp k&ur ({version})...",
+                "&Restart to update ({version})...",
+                version = version
+            )
+        } else {
+            crate::i18n::ui_format!(
                 "Güncellemeyi k&ur ({version})...",
                 "&Install update ({version})...",
                 version = version
-            ),
-        );
+            )
+        };
+        append(help, ID_INSTALL_UPDATE, &label);
     }
     AppendMenuW(help, MF_SEPARATOR, 0, null());
     append(
@@ -3765,7 +3780,7 @@ unsafe fn apply_menu_mode(ui: &mut MainUi, snapshot: &AppSnapshot) {
     ui.wizard_pending = snapshot.settings.onboarding_version < ONBOARDING_VERSION && !debug;
     // An update check finishes on its own thread, long after the menu was built:
     // the Yardım entry and the title badge follow it here.
-    let update_version = crate::update::available_version();
+    let update_version = crate::update::announced(&ui.app);
     let update_changed = update_version != ui.update_version && !ui.menu_open;
     if mode == ui.ui_mode && debug == ui.debug_mode && !language_changed && !update_changed {
         return;
@@ -3778,7 +3793,7 @@ unsafe fn apply_menu_mode(ui: &mut MainUi, snapshot: &AppSnapshot) {
         fill_job_tabs(ui, previous_mode);
         ui.job_log.borrow_mut().take();
     }
-    let menu = create_main_menu(mode, debug);
+    let menu = create_main_menu(mode, debug, ui.update_version.as_ref());
     let previous = GetMenu(ui.hwnd);
     SetMenu(ui.hwnd, menu);
     if !previous.is_null() {
@@ -4334,8 +4349,9 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
         }
         ID_SITE_LOGINS if ui.management_capable => show_site_logins(ui.hwnd, ui.app.clone()),
         ID_RETRY_FAILED => dispatch(ui, Action::RetryFailed),
-        ID_MINI_PANEL => open_card(ui.hwnd, ui.app.clone(), CardKind::Panel),
-        ID_INSTALL_UPDATE => crate::update::check_now(ui.app.clone()),
+        ID_MINI_PANEL => {
+            open_card(ui.hwnd, ui.app.clone(), CardKind::Panel);
+        }
         ID_COPY_URL => {
             let urls: Vec<&str> = selected_jobs(ui)
                 .iter()
@@ -4523,7 +4539,7 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
         }
         ID_EVENT_LOG => show_event_log(ui.hwnd, ui.app.clone()),
         ID_JOB_LOG => show_selected_job_log(ui),
-        ID_UPDATE_CHECK => crate::update::check_now(ui.app.clone()),
+        ID_UPDATE_CHECK | ID_INSTALL_UPDATE => check_for_updates(&ui.app),
         ID_FOLDER_RULES if ui.management_capable && ui.snapshot.settings.usage_modes.file => {
             show_rule_editor(ui.hwnd, ui.app.clone())
         }
@@ -4657,14 +4673,22 @@ unsafe fn update_title_and_tray(ui: &mut MainUi) {
         .collect::<Vec<_>>();
     let speed: u64 = running.iter().map(|job| job.speed).sum();
     let version = env!("CARGO_PKG_VERSION");
-    let update = crate::update::available_version()
-        .filter(|candidate| crate::update::is_newer(version, candidate))
-        .map(|candidate| {
-            crate::i18n::ui_format!(
-                " · Güncelleme var ({candidate})",
-                " · Update available ({candidate})",
-                candidate = candidate
-            )
+    let update = crate::update::announced(&ui.app)
+        .filter(|(candidate, _)| crate::update::is_newer(version, candidate))
+        .map(|(candidate, waits)| {
+            if waits {
+                crate::i18n::ui_format!(
+                    " · Güncelleme için yeniden başlatın ({candidate})",
+                    " · Restart to update ({candidate})",
+                    candidate = candidate
+                )
+            } else {
+                crate::i18n::ui_format!(
+                    " · Güncelleme var ({candidate})",
+                    " · Update available ({candidate})",
+                    candidate = candidate
+                )
+            }
         })
         .unwrap_or_default();
     let summary = if running.is_empty() {
@@ -5519,7 +5543,6 @@ unsafe fn update_taskbar_progress(ui: &mut MainUi) {
 const NOTICE_INTERVAL: Duration = Duration::from_secs(3);
 /// Bottom-right title of the dependency install and of an update.
 const NOTICE_TITLE: &str = "SSDownload";
-const UPDATE_NOTICE_TITLE: &str = "SSDownload güncellemesi";
 
 /// What one bottom-right progress notice has already told the user. The
 /// refresh tick runs several times a second, so the work behind it is compared
@@ -5632,10 +5655,9 @@ fn tool_percent(progress: &ToolProgress) -> Option<u32> {
 }
 
 /// The work the application reports on its own, polled from the same refresh
-/// tick as the window: the dependency install it starts for the user, and a
-/// running update. Both speak at the bottom right (tray balloon) and stop
-/// without the user opening anything, and a running update also replaces the
-/// status line for as long as it lasts.
+/// tick as the window: the dependency install it starts for the user, which speaks
+/// at the bottom right (tray balloon), and an update, which has a window there. Both
+/// replace the status line for as long as they last.
 unsafe fn refresh_notices(ui: &mut MainUi) {
     let now = Instant::now();
     let progress = ui.snapshot.tool_progress.as_ref();
@@ -5719,36 +5741,81 @@ unsafe fn refresh_notices(ui: &mut MainUi) {
         }
     }
 
-    // An update carries the status line while it lasts; the outcome dialog that
-    // follows it is unchanged.
-    match crate::update::progress() {
-        Some(update) => {
-            let percent = update.percent();
-            let body = notice_body(&update.message, percent);
-            let notice_title = crate::i18n::ui(UPDATE_NOTICE_TITLE, "SSDownload update");
-            let line = if update.version.is_empty() {
-                format!("{notice_title}: {body}")
-            } else {
-                format!("{notice_title} {}: {body}", update.version)
-            };
-            if !message_held(ui) {
-                set_text(ui.status, &line);
+    // An update carries the status line while it lasts, and its window opens with it. An error
+    // comes in its own dialog.
+    let view = ui.app.updates().view();
+    if let Some(UpdateView::Download(update) | UpdateView::Restart(update)) = &view {
+        let body = notice_body(&update.message, update.percent());
+        if !message_held(ui) {
+            set_text(
+                ui.status,
+                &format!("{}: {body}", update_title(&update.version)),
+            );
+        }
+        if !ui.update_busy {
+            ui.update_busy = true;
+            show_update(&ui.app);
+        }
+    } else if ui.update_busy {
+        ui.update_busy = false;
+        update_status(ui);
+    }
+    match view {
+        // Like the other cards that nobody asked for, it waits while Windows or the user wants no
+        // notices.
+        Some(UpdateView::Ready(version)) => {
+            let quiet = ui.quiet_until.is_some_and(|until| until > now);
+            if ui.update_ready || quiet || notices_held() {
+                return;
             }
-            if !ui.update_notice.active {
-                ui.update_notice.active = true;
-                ui.update_notice.shown(&update.message, percent, now);
-                notify(ui, notice_title, &body, false);
-            } else if ui.update_notice.due(&update.message, percent, now) {
-                ui.update_notice.shown(&update.message, percent, now);
-                notify(ui, notice_title, &body, false);
+            ui.update_ready = true;
+            show_update(&ui.app);
+            // The window of the app is not on the screen: the notification stays in the
+            // notification centre for a user who is away.
+            if IsWindowVisible(ui.hwnd) == 0 || IsIconic(ui.hwnd) != 0 {
+                notify(
+                    ui,
+                    &update_ready_title(&version),
+                    update_ready_text(),
+                    false,
+                );
             }
         }
-        None => {
-            if ui.update_notice.active {
-                ui.update_notice.idle();
-                update_status(ui);
-            }
-        }
+        _ => ui.update_ready = false,
+    }
+}
+
+/// The title of an update that is on its way.
+fn update_title(version: &str) -> String {
+    format!(
+        "{} {version}",
+        crate::i18n::ui("SSDownload güncellemesi", "SSDownload update")
+    )
+}
+
+/// The title of an update that waits for a restart, and what the restart does.
+fn update_ready_title(version: &str) -> String {
+    crate::i18n::ui_format!(
+        "SSDownload {version} kurulmaya hazır",
+        "SSDownload {version} is ready to install",
+        version = version
+    )
+}
+fn update_ready_text() -> &'static str {
+    crate::i18n::ui(
+        "Güncelleme, SSDownload yeniden başlatılınca kurulur.",
+        "The update is installed when SSDownload restarts.",
+    )
+}
+
+/// The update commands of the menus and the settings: an update that is on its way or waits for
+/// a restart shows its window, and otherwise a check starts.
+unsafe fn check_for_updates(app: &App) {
+    let card = show_update(app);
+    if card.is_null() {
+        crate::update::check_now(app.clone());
+    } else {
+        activate_card(card);
     }
 }
 
@@ -6839,7 +6906,6 @@ unsafe fn begin_exit(ui: &mut MainUi) {
     }
     ui.exiting = true;
     save_placement(ui);
-    let _ = ui.app.dispatch(Action::Quit);
     ui.app.shutdown();
 }
 
@@ -6857,7 +6923,12 @@ unsafe fn request_exit(ui: &MainUi) {
     }
 }
 
+/// The user exits the app, which installs an update that waits for a restart. No other way out of
+/// the app does.
 unsafe fn exit_app(ui: &mut MainUi) {
+    if !ui.exiting {
+        ui.app.updates().user_exits(IsWindowVisible(ui.hwnd) == 0);
+    }
     begin_exit(ui);
     request_exit(ui);
 }
@@ -7867,9 +7938,15 @@ unsafe fn tray_menu_glyphs(menu: HMENU, hwnd: HWND, dpi: u32) -> Vec<HBITMAP> {
 }
 
 /// The tray's right-click menu: the everyday actions without opening the window.
-/// `shutdown` is whether the computer shuts down once every download is done, `quiet` whether
+/// `update` is the version to announce and whether it waits for a restart, `shutdown` whether the
+/// computer shuts down once every download is done, `quiet` whether
 /// notifications are muted for the hour.
-unsafe fn tray_menu(settings: &Settings, shutdown: bool, quiet: bool) -> HMENU {
+unsafe fn tray_menu(
+    settings: &Settings,
+    update: Option<(String, bool)>,
+    shutdown: bool,
+    quiet: bool,
+) -> HMENU {
     let menu = CreatePopupMenu();
     append(
         menu,
@@ -7969,8 +8046,17 @@ unsafe fn tray_menu(settings: &Settings, shutdown: bool, quiet: bool) -> HMENU {
         ID_SETTINGS,
         crate::i18n::ui("Ayarlar...", "Settings..."),
     );
-    match crate::update::available_version() {
-        Some(version) => append(
+    match update {
+        Some((version, true)) => append(
+            menu,
+            ID_INSTALL_UPDATE,
+            &crate::i18n::ui_format!(
+                "Yeniden başlatıp kur ({version})...",
+                "Restart to update ({version})...",
+                version = version
+            ),
+        ),
+        Some((version, false)) => append(
             menu,
             ID_INSTALL_UPDATE,
             &crate::i18n::ui_format!(
@@ -8023,7 +8109,12 @@ unsafe fn handle_tray(ui: &mut MainUi, event: u32, anchor: POINT) {
             let snapshot = ui.app.snapshot();
             let shutdown =
                 snapshot.shutdown_when_done || queue_that_shuts_down(&snapshot.settings).is_some();
-            let menu = tray_menu(&ui.snapshot.settings, shutdown, quiet);
+            let menu = tray_menu(
+                &ui.snapshot.settings,
+                crate::update::announced(&ui.app),
+                shutdown,
+                quiet,
+            );
             // The menu opens on the monitor of the taskbar, which is not the window's.
             let glyphs = tray_menu_glyphs(menu, ui.hwnd, dpi_at(anchor));
             SetForegroundWindow(ui.hwnd);

@@ -22,11 +22,14 @@ use std::{
     fs,
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
+    process::Child,
+    sync::{Mutex, MutexGuard},
     time::Duration,
 };
 use windows_sys::Win32::{
     Foundation::{FILETIME, HANDLE},
     System::{SystemInformation::GetSystemTimeAsFileTime, Threading::GetCurrentProcess},
+    UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN},
 };
 
 /// Release feed base for the published product: the assets of the newest
@@ -65,7 +68,7 @@ pub struct UpdateManifest {
 /// Live state of the running update attempt. The attempt runs on its own
 /// thread without a window, so the main window polls this instead of receiving
 /// notifications from a hierarchy that does not exist here.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct UpdateProgress {
     pub version: String,
     /// Turkish phase text ("Güncelleme indiriliyor", ...).
@@ -82,22 +85,235 @@ impl UpdateProgress {
     }
 }
 
-static UPDATE_PROGRESS: std::sync::Mutex<Option<UpdateProgress>> = std::sync::Mutex::new(None);
-
-/// Current update attempt, `None` while no update is being downloaded,
-/// verified or installed.
-pub fn progress() -> Option<UpdateProgress> {
-    UPDATE_PROGRESS
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .clone()
+/// A downloaded and verified Setup in `update-staging`, with the signed values it was verified
+/// against. The file can wait there for days, so it is verified again before it is used.
+#[derive(Debug, Clone)]
+pub(crate) struct StagedUpdate {
+    pub(crate) manifest: UpdateManifest,
+    pub(crate) setup: PathBuf,
 }
 
-fn publish_progress(value: Option<UpdateProgress>) {
-    let mut slot = UPDATE_PROGRESS
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    *slot = value;
+/// Where the update of this process stands.
+///
+/// | From | Event | To |
+/// |---|---|---|
+/// | `Idle` | the user picks Install | `Working` |
+/// | `Working` | the Setup is verified | `Waiting` |
+/// | `Working` | an error, the dry run | `Idle` |
+/// | `Waiting` | Restart now | `Restarting` |
+/// | `Restarting` | the Setup is verified again and the helper starts | `Started`, the app quits |
+/// | `Restarting` | the Setup or the helper fails | `Idle` |
+/// | `Waiting`, `Restarting` | the user exits the app | `Leaving` |
+/// | `Leaving` | the app is down, the Setup is verified again and the helper starts | `Started` |
+/// | `Restarting`, `Leaving`, `Started` | an exit that must not install (`withdraw`) | `Waiting` |
+///
+/// Whatever ends the process in another stage installs nothing, a crash included: the helper
+/// starts only on the way to `Started`. A Setup left behind is moved away by the next start,
+/// which offers the update again (`interrupted_update`).
+#[derive(Default)]
+enum Stage {
+    #[default]
+    Idle,
+    /// The Setup is being downloaded or verified.
+    Working(UpdateProgress),
+    /// The verified Setup waits for the user to restart or exit the app.
+    Waiting(StagedUpdate),
+    /// The user picked Restart now.
+    Restarting(StagedUpdate),
+    /// The user exits the app, whose window is hidden or not.
+    Leaving(StagedUpdate, bool),
+    /// The helper waits for this process to end.
+    Started(StagedUpdate, Child),
+}
+
+#[derive(Default)]
+struct Slot {
+    stage: Stage,
+    /// The process ends in a way that must not install anything any more.
+    withdrawn: bool,
+}
+
+/// The update of one running app: one attempt at a time, from its download to the install helper.
+#[derive(Default)]
+pub(crate) struct UpdateState {
+    slot: Mutex<Slot>,
+    /// Held while the helper is started, so the process does not end between the start and the
+    /// check that the helper is still wanted.
+    starting: Mutex<()>,
+}
+
+/// What the update window and the status line show.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum UpdateView {
+    /// The Setup is downloaded or verified.
+    Download(UpdateProgress),
+    /// The verified Setup of this version waits for the user.
+    Ready(String),
+    /// The app is about to close for the installation.
+    Restart(UpdateProgress),
+}
+
+impl UpdateState {
+    fn slot(&self) -> MutexGuard<'_, Slot> {
+        self.slot.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// `None` while there is no update to show, or while the app exits with one.
+    pub(crate) fn view(&self) -> Option<UpdateView> {
+        let phase = |staged: &StagedUpdate, message: &str| {
+            Some(UpdateView::Restart(UpdateProgress {
+                version: staged.manifest.version.clone(),
+                message: message.into(),
+                downloaded: 0,
+                total: None,
+            }))
+        };
+        match &self.slot().stage {
+            Stage::Idle | Stage::Leaving(..) => None,
+            Stage::Working(progress) => Some(UpdateView::Download(progress.clone())),
+            Stage::Waiting(staged) => Some(UpdateView::Ready(staged.manifest.version.clone())),
+            Stage::Restarting(staged) => phase(
+                staged,
+                crate::i18n::ui("Güncelleme doğrulanıyor", "Verifying the update"),
+            ),
+            Stage::Started(staged, _) => phase(
+                staged,
+                crate::i18n::ui("Kurulum başlatılıyor", "Starting the installation"),
+            ),
+        }
+    }
+
+    /// The version whose verified Setup is there, until the process ends.
+    fn waiting(&self) -> Option<String> {
+        match &self.slot().stage {
+            Stage::Waiting(staged)
+            | Stage::Restarting(staged)
+            | Stage::Leaving(staged, _)
+            | Stage::Started(staged, _) => Some(staged.manifest.version.clone()),
+            Stage::Idle | Stage::Working(_) => None,
+        }
+    }
+
+    pub(crate) fn work(&self, progress: UpdateProgress) {
+        self.slot().stage = Stage::Working(progress);
+    }
+
+    /// Ends the download: the Setup it verified waits, or there is none.
+    pub(crate) fn end_work(&self, staged: Option<StagedUpdate>) {
+        self.slot().stage = staged.map_or(Stage::Idle, Stage::Waiting);
+    }
+
+    /// Takes the waiting Setup for a restart, unless nothing waits or this process may not install
+    /// any more.
+    fn begin_restart(&self) -> Option<StagedUpdate> {
+        let mut slot = self.slot();
+        let Stage::Waiting(staged) = &slot.stage else {
+            return None;
+        };
+        if slot.withdrawn {
+            return None;
+        }
+        let staged = staged.clone();
+        slot.stage = Stage::Restarting(staged.clone());
+        Some(staged)
+    }
+
+    /// The restart did not happen: its Setup is gone, or `keep` lets it wait again. An exit that
+    /// has taken the Setup over meanwhile keeps it.
+    fn end_restart(&self, keep: bool) {
+        let mut slot = self.slot();
+        if let Stage::Restarting(staged) = &slot.stage {
+            slot.stage = if keep {
+                Stage::Waiting(staged.clone())
+            } else {
+                Stage::Idle
+            };
+        }
+    }
+
+    /// The user exits the app, whose window is `hidden` or not: a waiting Setup is installed once
+    /// the app is down (`install_on_exit`).
+    pub(crate) fn user_exits(&self, hidden: bool) {
+        let mut slot = self.slot();
+        if slot.withdrawn {
+            return;
+        }
+        if let Stage::Waiting(staged) | Stage::Restarting(staged) = &slot.stage {
+            slot.stage = Stage::Leaving(staged.clone(), hidden);
+        }
+    }
+
+    /// The process ends in a way that must not install: Windows ends the session, or another
+    /// program (a Setup, winget, an uninstall) asks the app to quit. A helper that has started
+    /// already only waits for this process, so ending it leaves nothing half done.
+    pub(crate) fn withdraw(&self) {
+        let mut slot = self.slot();
+        slot.withdrawn = true;
+        slot.stage = match std::mem::take(&mut slot.stage) {
+            Stage::Started(staged, mut helper) => {
+                end_helper(&mut helper);
+                Stage::Waiting(staged)
+            }
+            Stage::Restarting(staged) | Stage::Leaving(staged, _) => Stage::Waiting(staged),
+            stage => stage,
+        };
+    }
+
+    /// The Setup the user's exit installs and whether the window was hidden then, once the app is
+    /// down. Any other exit gets `None`, and no restart starts a helper after that.
+    fn leaving(&self) -> Option<(StagedUpdate, bool)> {
+        let _starting = self
+            .starting
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        self.end_restart(true);
+        match &self.slot().stage {
+            Stage::Leaving(staged, hidden) => Some((staged.clone(), *hidden)),
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn installs_on_exit(&self) -> bool {
+        self.leaving().is_some()
+    }
+
+    /// Starts the helper with `launch` when the stage is still the one `wanted` names. False when
+    /// it is not: another exit has begun meanwhile, and no helper is left running.
+    fn start_helper(
+        &self,
+        wanted: fn(&Stage) -> bool,
+        launch: impl FnOnce() -> Result<Child>,
+    ) -> Result<bool> {
+        let _starting = self
+            .starting
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        // `withdraw` leaves neither of the stages that start a helper, and none comes back.
+        if !wanted(&self.slot().stage) {
+            return Ok(false);
+        }
+        let mut helper = launch()?;
+        let mut slot = self.slot();
+        if !wanted(&slot.stage) {
+            end_helper(&mut helper);
+            return Ok(false);
+        }
+        slot.stage = match std::mem::take(&mut slot.stage) {
+            Stage::Restarting(staged) | Stage::Leaving(staged, _) => Stage::Started(staged, helper),
+            stage => stage,
+        };
+        Ok(true)
+    }
+}
+
+fn end_helper(helper: &mut Child) {
+    if let Err(error) = helper.kill() {
+        crate::logging::record(
+            crate::logging::Event::warn("update.helper_withdrawn")
+                .detail(format!("The install helper could not be ended: {error}")),
+        );
+    }
 }
 
 /// Result of a completed update flow, rendered into dialogs or tray messages.
@@ -107,9 +323,9 @@ pub(crate) struct UpdateOutcome {
     /// User-facing text in the interface language. Includes the quarantine path when applicable.
     pub(crate) message: String,
     pub(crate) quarantine: Option<PathBuf>,
-    /// True when the installer was deliberately skipped (dry-run mode, or a portable copy
-    /// that is pointed to the release page); the application keeps running.
-    pub(crate) dry_run: bool,
+    /// The verified Setup that waits for the restart. `None` after an error, in dry-run mode and
+    /// for a portable copy, which is pointed to the release page.
+    pub(crate) staged: Option<StagedUpdate>,
 }
 
 impl UpdateOutcome {
@@ -501,6 +717,57 @@ fn retire_copied_original(file: &Path) {
     let _ = fs::rename(file, PathBuf::from(retired));
 }
 
+fn staged_setup_path(paths: &AppPaths, version: &str) -> PathBuf {
+    paths
+        .base_dir
+        .join("update-staging")
+        .join(format!("SSDownload-{version}-Setup.exe"))
+}
+
+/// The staged Setups of this product with the versions their names carry. Foreign files are
+/// left out.
+fn staged_setups(paths: &AppPaths) -> Vec<(String, PathBuf)> {
+    let Ok(entries) = fs::read_dir(paths.base_dir.join("update-staging")) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let version = name
+                .to_str()?
+                .strip_prefix("SSDownload-")?
+                .strip_suffix("-Setup.exe")?;
+            Some((version.to_owned(), entry.path()))
+        })
+        .collect()
+}
+
+/// The version of a staged Setup that a previous run did not get to install: it is newer than this
+/// build, and no helper reports a failed installation. Asked before `reconcile_update_staging`
+/// moves the Setup away.
+pub(crate) fn interrupted_update(paths: &AppPaths) -> Option<String> {
+    if paths.base_dir.join(INSTALL_FAILURE_MARKER).exists() {
+        return None;
+    }
+    staged_setups(paths)
+        .into_iter()
+        .map(|(version, _)| version)
+        .find(|version| is_newer(env!("CARGO_PKG_VERSION"), version))
+}
+
+/// Has the next automatic check offer the interrupted update to `version` again: it neither waits
+/// for its day nor for a version that the user skipped before picking Install.
+pub(crate) fn offer_again(app: &crate::app::App, version: &str) {
+    let mut settings = app.snapshot().settings;
+    settings.last_update_check = 0;
+    if settings.skipped_update_version.as_deref() == Some(version) {
+        settings.skipped_update_version = None;
+    }
+    save_settings(app, settings, "The update check time could not be reset");
+}
+
 /// Moves staged Setup downloads into a timestamped quarantine folder.
 ///
 /// The installer helper must keep reading the staged Setup until the silent
@@ -508,34 +775,12 @@ fn retire_copied_original(file: &Path) {
 /// This runs once at startup: any leftover the previous session could not move
 /// (successful install, crashed helper) is relocated here and reported.
 pub(crate) fn reconcile_update_staging(paths: &AppPaths) -> Result<Option<PathBuf>> {
-    let staging = paths.base_dir.join("update-staging");
-    let Ok(entries) = fs::read_dir(&staging) else {
-        return Ok(None);
-    };
-    let mut leftovers = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !entry
-            .file_type()
-            .map(|kind| kind.is_file())
-            .unwrap_or(false)
-        {
-            continue;
-        }
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            continue;
-        };
-        // Only this product's staged Setups move; foreign files stay untouched.
-        if name.starts_with("SSDownload-") && name.ends_with("-Setup.exe") {
-            leftovers.push(path);
-        }
-    }
+    let leftovers = staged_setups(paths);
     if leftovers.is_empty() {
         return Ok(None);
     }
     let folder = create_quarantine_folder(paths)?;
-    for file in leftovers {
+    for (_, file) in leftovers {
         if let Err(error) = move_into_quarantine(&folder, &file) {
             // A Setup that is still running by another process keeps its file
             // locked; the next start retries instead of failing startup.
@@ -568,7 +813,7 @@ fn staged_setup_is_plausible(path: &Path) -> bool {
     let Ok(metadata) = fs::metadata(path) else {
         return false;
     };
-    if metadata.len() < MIN_SETUP_BYTES {
+    if !(MIN_SETUP_BYTES..=SETUP_LIMIT).contains(&metadata.len()) {
         return false;
     }
     let mut header = [0u8; 64];
@@ -588,6 +833,78 @@ fn staged_setup_is_plausible(path: &Path) -> bool {
     }
     let mut signature = [0u8; 4];
     file.read_exact(&mut signature).is_ok() && &signature == b"PE\0\0"
+}
+
+/// Checks the staged Setup against the signed feed: its SHA-256, its size and that it is a Windows
+/// installer. A file that fails is moved into quarantine, and the outcome says so.
+fn verify_staged(paths: &AppPaths, staged: &StagedUpdate) -> Result<(), Box<UpdateOutcome>> {
+    let setup = &staged.setup;
+    let refused = |message: String, quarantine: Option<PathBuf>| {
+        Box::new(UpdateOutcome {
+            message,
+            quarantine,
+            ..UpdateOutcome::default()
+        })
+    };
+    let digest = (|| -> Result<String> {
+        // One byte over the limit is enough to tell a file that is too large from the real one.
+        let mut file = fs::File::open(setup)?.take(SETUP_LIMIT + 1);
+        let mut hasher = Sha256::new();
+        let mut buffer = [0u8; 64 * 1024];
+        loop {
+            let count = file.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            hasher.update(&buffer[..count]);
+        }
+        Ok(hex::encode(hasher.finalize()))
+    })();
+    let actual = match digest {
+        Ok(actual) => actual,
+        Err(error) => {
+            let folder = quarantine_file(paths, setup).ok();
+            let moved = folder
+                .as_ref()
+                .map(|f| {
+                    crate::i18n::ui_format!(
+                        "\n\nDosya şu klasöre taşındı:\n{0}",
+                        "\n\nThe file was moved to this folder:\n{0}",
+                        f.display()
+                    )
+                })
+                .unwrap_or_default();
+            return Err(refused(
+                crate::i18n::ui_format!(
+                    "Güncelleme doğrulaması okunamadı: {error:#}{moved}",
+                    "The update verification could not be read: {error:#}{moved}",
+                    error = error,
+                    moved = moved
+                ),
+                folder,
+            ));
+        }
+    };
+    let expected = &staged.manifest.sha256;
+    if !actual.eq_ignore_ascii_case(expected) {
+        let folder = quarantine_file(paths, setup).ok();
+        return Err(refused(
+            digest_mismatch_message(expected, &actual, folder.as_deref()),
+            folder,
+        ));
+    }
+    if !staged_setup_is_plausible(setup) {
+        let folder = quarantine_file(paths, setup).ok();
+        return Err(refused(
+            crate::i18n::ui(
+                "İndirilen kurulum dosyası geçerli bir Windows kurulum paketi değil.",
+                "The downloaded installer is not a valid Windows installer package.",
+            )
+            .into(),
+            folder,
+        ));
+    }
+    Ok(())
 }
 
 fn download_setup(
@@ -824,6 +1141,12 @@ fn age_of(process: HANDLE) -> Option<Duration> {
 /// and the copy takes its place. That second start is not watched, so a program that fails again,
 /// also the new one when there is no copy, shows its error itself. A program that hands over to a
 /// running instance ends early as well, with 0.
+///
+/// Without `reopen` (the user has exited the application) a successful installation leaves it
+/// closed: the helper only asks the new program for its version, and a program that cannot answer
+/// is handled as one that failed its start. When the user has opened the application again before
+/// Setup, which closes it, it is opened again too.
+#[allow(clippy::too_many_arguments)]
 fn install_helper_script(
     pid: u32,
     setup: &Path,
@@ -832,6 +1155,7 @@ fn install_helper_script(
     expected_sha256: &str,
     marker: &Path,
     version: &str,
+    reopen: bool,
 ) -> String {
     // PowerShell also ends a single-quoted string at the typographic quotes U+2018-U+201B (a
     // user name such as "Ali’nin" has one); doubling any of them keeps it as text.
@@ -858,7 +1182,8 @@ fn install_helper_script(
          $report={{ \
            try {{ [IO.File]::WriteAllText({marker},(ConvertTo-Json -Compress @{{version={version}; reason=$failure}}),(New-Object Text.UTF8Encoding $false)) }} catch {{ }} \
          }}; \
-         $open={{ Start-Process -FilePath {target} -ArgumentList {arguments} -PassThru }}; \
+         $reopen={reopen}; \
+         $open={{ param($words) Start-Process -FilePath {target} -ArgumentList $words -PassThru }}; \
          try {{ \
            $running=Get-Process -Id {pid} -ErrorAction SilentlyContinue; \
            if ($running) {{ $running | Wait-Process -Timeout 300 -ErrorAction Stop }}; \
@@ -869,6 +1194,10 @@ fn install_helper_script(
              try {{ $hash=[BitConverter]::ToString($hasher.ComputeHash($file)).Replace('-','') }} \
              finally {{ $hasher.Dispose() }}; \
              if ($hash -ne {sha}) {{ throw 'Setup SHA-256 verification failed; installation was not started.' }}; \
+             if (-not $reopen) {{ \
+               $name=[IO.Path]::GetFileNameWithoutExtension({target}); \
+               $reopen=[bool](Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq {target} }}) \
+             }}; \
              $installer=Start-Process -FilePath {setup} -ArgumentList '/S' -Wait -PassThru; \
              if ($installer.ExitCode -ne 0) {{ throw \"Setup exited with code $($installer.ExitCode)\" }} \
            }} finally {{ if ($file) {{ $file.Dispose() }} }} \
@@ -876,7 +1205,9 @@ fn install_helper_script(
          if ($failure) {{ & $report }}; \
          try {{ \
            $env:{watched_start}={marker}; \
-           $started=& $open; \
+           $words='--version'; \
+           if ($failure -or $reopen) {{ $words={arguments} }}; \
+           $started=& $open $words; \
            if ($started.WaitForExit({watched}) -and $started.ExitCode -ne 0) {{ \
              throw \"The program ended with code $($started.ExitCode) right after its start\" \
            }} \
@@ -889,8 +1220,9 @@ fn install_helper_script(
              }} \
            }}; \
            $env:{watched_start}=$null; \
-           $null=& $open \
+           $null=& $open {arguments} \
          }}",
+        reopen = if reopen { "$true" } else { "$false" },
         watched = START_WATCH.as_millis(),
         watched_start = WATCHED_START,
         setup = quoted(&setup.display().to_string()),
@@ -928,27 +1260,27 @@ fn helper_command(script: &str) -> std::process::Command {
     command
 }
 
-/// Launches the detached install+restart helper and exits through the
-/// graceful quit path. The helper waits for this process to exit, runs the
-/// staged Setup with `/S`, then reopens the application with the same profile, in
-/// the tray when its window is hidden now. The installer cannot
-/// replace a running `ssdownload.exe`, and its own `--quit` call plus a fixed
+/// Launches the detached install helper. It waits for this process to exit and runs the
+/// staged Setup with `/S`. With `reopen` it then opens the application again with the same
+/// profile, in the tray when its window was `hidden`; without it, only after a failure. The
+/// installer cannot replace a running `ssdownload.exe`, and its own `--quit` call plus a fixed
 /// sleep is not a reliable barrier, so the helper waits for this exact PID.
 fn launch_install_helper(
     paths: &AppPaths,
-    setup: &Path,
-    app_dir: &Path,
-    manifest: &UpdateManifest,
-) -> Result<()> {
+    staged: &StagedUpdate,
+    hidden: bool,
+    reopen: bool,
+) -> Result<Child> {
     use std::os::windows::process::CommandExt;
     let script = install_helper_script(
         std::process::id(),
-        setup,
-        &app_dir.join("ssdownload.exe"),
-        &crate::install::launch_arguments(paths, crate::gui::main_window_hidden()),
-        &manifest.sha256,
+        &staged.setup,
+        &current_exe_dir()?.join("ssdownload.exe"),
+        &crate::install::launch_arguments(paths, hidden),
+        &staged.manifest.sha256,
         &paths.base_dir.join(INSTALL_FAILURE_MARKER),
-        &manifest.version,
+        &staged.manifest.version,
+        reopen,
     );
     helper_command(&script)
         .creation_flags(0x08000000) // CREATE_NO_WINDOW
@@ -962,8 +1294,7 @@ fn launch_install_helper(
                     error = error
                 ),
             )
-        })?;
-    Ok(())
+        })
 }
 
 #[derive(Deserialize)]
@@ -1091,8 +1422,7 @@ pub(crate) fn page_not_opened_notice(page: &str) -> String {
 }
 
 /// What a portable copy gets instead of the silent Setup: the release page, where the new
-/// portable ZIP is. Marked `dry_run` so the caller does not quit the application: nothing
-/// was installed.
+/// portable ZIP is.
 fn portable_update_outcome(manifest: &UpdateManifest) -> UpdateOutcome {
     let opened = open_in_browser(RELEASES_PAGE);
     let mut message = crate::i18n::ui_format!("Bu kopya kurulu bir sürüm değil (taşınabilir). Taşınabilir kopya, yeni taşınabilir ZIP dosyası indirilerek güncellenir: SSDownload {0} paketini sürüm sayfasından indirip bu klasörün üzerine çıkarın.", "This copy is portable, not installed. A portable copy is updated by downloading the new portable ZIP: download the SSDownload {0} package from the release page and extract it over this folder.", manifest.version);
@@ -1108,14 +1438,16 @@ fn portable_update_outcome(manifest: &UpdateManifest) -> UpdateOutcome {
     UpdateOutcome {
         success: true,
         message,
-        quarantine: None,
-        dry_run: true,
+        ..UpdateOutcome::default()
     }
 }
 
 pub(crate) struct UpdateContext<'a> {
     pub(crate) paths: &'a AppPaths,
     pub(crate) network: &'a NetworkGovernor,
+    pub(crate) state: &'a UpdateState,
+    /// Whether this copy is the installed one (`is_installed_copy`).
+    pub(crate) installed: bool,
     /// Dry-run: detection, dialog, download and verification run, but the
     /// installer helper is not launched. The staged Setup still lands in the
     /// quarantine folder per the NO-DELETE policy.
@@ -1148,58 +1480,45 @@ fn check_with_feed(
     CheckOutcome::Available(manifest)
 }
 
-/// Runs one full update attempt. On any failure the partial artifact is moved
-/// into the quarantine folder and the error text includes that folder path.
+/// Runs one full update attempt, up to the verified Setup that waits for the restart. On any
+/// failure the partial artifact is moved into the quarantine folder and the error text includes
+/// that folder path.
 pub(crate) fn run_update(ctx: &UpdateContext, manifest: &UpdateManifest) -> UpdateOutcome {
     // The Setup installs into the registered folder: for a portable copy it would add a
     // second, installed copy and the old portable exe would be restarted forever.
-    if !ctx.dry_run && !is_installed_copy() {
+    if !ctx.dry_run && !ctx.installed {
         return portable_update_outcome(manifest);
     }
-    let staging = staging_feed();
-    let staging_dir = ctx.paths.base_dir.join("update-staging");
-    let destination = staging_dir.join(format!("SSDownload-{}-Setup.exe", manifest.version));
-    let version = manifest.version.clone();
-    publish_progress(Some(UpdateProgress {
-        version: version.clone(),
-        message: crate::i18n::ui("Güncelleme indiriliyor", "Downloading the update").into(),
-        downloaded: 0,
-        total: None,
-    }));
-    match download_setup(
+    let staged = StagedUpdate {
+        manifest: manifest.clone(),
+        setup: staged_setup_path(ctx.paths, &manifest.version),
+    };
+    let destination = &staged.setup;
+    let work = |message: &str, downloaded: u64, total: Option<u64>| {
+        ctx.state.work(UpdateProgress {
+            version: manifest.version.clone(),
+            message: message.into(),
+            downloaded,
+            total,
+        });
+    };
+    let downloading = crate::i18n::ui("Güncelleme indiriliyor", "Downloading the update");
+    work(downloading, 0, None);
+    if let Err(error) = download_setup(
         manifest,
-        &destination,
+        destination,
         ctx.network,
-        &mut |downloaded, total| {
-            publish_progress(Some(UpdateProgress {
-                version: version.clone(),
-                message: crate::i18n::ui("Güncelleme indiriliyor", "Downloading the update").into(),
-                downloaded,
-                total,
-            }));
-        },
-        staging,
+        &mut |downloaded, total| work(downloading, downloaded, total),
+        staging_feed(),
     ) {
-        Ok(()) => {}
-        Err(error) => {
-            publish_progress(None);
-            let quarantine = if fs::metadata(&destination).is_ok() {
-                quarantine_file(ctx.paths, &destination).ok()
-            } else {
-                None
-            };
-            if let Some(mismatch) = error.downcast_ref::<DigestMismatch>() {
-                return UpdateOutcome {
-                    success: false,
-                    message: digest_mismatch_message(
-                        &mismatch.expected,
-                        &mismatch.actual,
-                        quarantine.as_deref(),
-                    ),
-                    quarantine,
-                    dry_run: ctx.dry_run,
-                };
-            }
+        let quarantine = if fs::metadata(destination).is_ok() {
+            quarantine_file(ctx.paths, destination).ok()
+        } else {
+            None
+        };
+        let message = if let Some(mismatch) = error.downcast_ref::<DigestMismatch>() {
+            digest_mismatch_message(&mismatch.expected, &mismatch.actual, quarantine.as_deref())
+        } else {
             let mut text = crate::i18n::ui_format!(
                 "Güncelleme indirilemedi: {error:#}",
                 "The update could not be downloaded: {error:#}",
@@ -1208,157 +1527,188 @@ pub(crate) fn run_update(ctx: &UpdateContext, manifest: &UpdateManifest) -> Upda
             if let Some(folder) = &quarantine {
                 text.push_str(&crate::i18n::ui_format!("\n\nKısmi indirme bu klasöre taşındı (istek üzerine inceleyip silebilirsiniz):\n{0}", "\n\nThe partial download was moved to this folder (you can review and delete it if you wish):\n{0}", folder.display()));
             }
-            return UpdateOutcome {
-                success: false,
-                message: text,
-                quarantine,
-                dry_run: ctx.dry_run,
-            };
-        }
+            text
+        };
+        return UpdateOutcome {
+            message,
+            quarantine,
+            ..UpdateOutcome::default()
+        };
     }
     // Independent verification pass over the persisted file.
-    publish_progress(Some(UpdateProgress {
-        version: version.clone(),
-        message: crate::i18n::ui("Güncelleme doğrulanıyor", "Verifying the update").into(),
-        downloaded: 0,
-        total: None,
-    }));
-    let verified = (|| -> Result<String> {
-        let mut file = fs::File::open(&destination)?;
-        let mut hasher = Sha256::new();
-        let mut buffer = [0u8; 64 * 1024];
-        loop {
-            let count = file.read(&mut buffer)?;
-            if count == 0 {
-                break;
-            }
-            hasher.update(&buffer[..count]);
-        }
-        Ok(hex::encode(hasher.finalize()))
-    })();
-    let actual = match verified {
-        Ok(actual) => actual,
-        Err(error) => {
-            let folder = quarantine_file(ctx.paths, &destination).ok();
-            return UpdateOutcome {
-                success: false,
-                message: crate::i18n::ui_format!(
-                    "Güncelleme doğrulaması okunamadı: {error:#}{moved}",
-                    "The update verification could not be read: {error:#}{moved}",
-                    error = error,
-                    moved = folder
-                        .as_ref()
-                        .map(|f| crate::i18n::ui_format!(
-                            "\n\nDosya şu klasöre taşındı:\n{0}",
-                            "\n\nThe file was moved to this folder:\n{0}",
-                            f.display()
-                        ))
-                        .unwrap_or_default()
-                ),
-                quarantine: folder,
-                dry_run: ctx.dry_run,
-            };
-        }
-    };
-    if !actual.eq_ignore_ascii_case(&manifest.sha256) {
-        let folder = quarantine_file(ctx.paths, &destination).ok();
-        return UpdateOutcome {
-            success: false,
-            message: digest_mismatch_message(&manifest.sha256, &actual, folder.as_deref()),
-            quarantine: folder,
-            dry_run: ctx.dry_run,
-        };
-    }
-    if !staged_setup_is_plausible(&destination) {
-        let folder = quarantine_file(ctx.paths, &destination).ok();
-        return UpdateOutcome {
-            success: false,
-            message: crate::i18n::ui(
-                "İndirilen kurulum dosyası geçerli bir Windows kurulum paketi değil.",
-                "The downloaded installer is not a valid Windows installer package.",
-            )
-            .into(),
-            quarantine: folder,
-            dry_run: ctx.dry_run,
-        };
+    work(
+        crate::i18n::ui("Güncelleme doğrulanıyor", "Verifying the update"),
+        0,
+        None,
+    );
+    if let Err(outcome) = verify_staged(ctx.paths, &staged) {
+        return *outcome;
     }
     if ctx.dry_run {
         // Prove the NO-DELETE contract in staging: the verified Setup moves to
         // quarantine instead of launching, and the message surfaces the path.
-        let folder = quarantine_file(ctx.paths, &destination).ok();
+        let folder = quarantine_file(ctx.paths, destination).ok();
         let message = match &folder {
             Some(f) => crate::i18n::ui_format!("Deneme modu: kurulum başlatılmadı. Doğrulanan Setup dosyası şu klasöre taşındı:\n{0}", "Dry run: the installation was not started. The verified Setup file was moved to this folder:\n{0}", f.display()),
             None => crate::i18n::ui("Deneme modu: kurulum başlatılmadı.", "Dry run: the installation was not started.").into(),
         };
         return UpdateOutcome {
             success: true,
-            dry_run: true,
             message,
             quarantine: folder,
+            ..UpdateOutcome::default()
         };
     }
-    match current_exe_dir() {
-        Ok(app_dir) => {
-            publish_progress(Some(UpdateProgress {
-                version: version.clone(),
-                message: crate::i18n::ui(
-                    "Kurulum başlatılıyor; uygulama yeniden açılacak",
-                    "Starting the installation; the application will reopen",
-                )
-                .into(),
-                downloaded: 0,
-                total: None,
-            }));
-            if let Err(error) = launch_install_helper(ctx.paths, &destination, &app_dir, manifest) {
-                let folder = quarantine_file(ctx.paths, &destination).ok();
-                return UpdateOutcome {
-                    success: false,
-                    message: crate::i18n::ui_format!(
-                        "Kurulum başlatılamadı: {error:#}{moved}",
-                        "The installation could not be started: {error:#}{moved}",
-                        error = error,
-                        moved = folder
-                            .as_ref()
-                            .map(|f| crate::i18n::ui_format!(
-                                "\n\nKurulum dosyası şu klasöre taşındı:\n{0}",
-                                "\n\nThe installer file was moved to this folder:\n{0}",
-                                f.display()
-                            ))
-                            .unwrap_or_default()
-                    ),
-                    quarantine: folder,
-                    dry_run: false,
-                };
-            }
-            // The helper still reads the Setup; the next start moves it into the quarantine
-            // folder through `reconcile_update_staging`.
-            UpdateOutcome {
-                success: true,
-                ..UpdateOutcome::default()
-            }
+    UpdateOutcome {
+        success: true,
+        staged: Some(staged),
+        ..UpdateOutcome::default()
+    }
+}
+
+/// How long the exit waits for the last check of the Setup. It stays well below the 30 seconds a
+/// new start and `--quit` give this process to end.
+const EXIT_CHECK: Duration = Duration::from_secs(10);
+
+/// Installs the waiting Setup now: checks it again on a thread of its own, starts the helper and
+/// closes the app, which the helper opens again.
+pub(crate) fn restart_now(app: crate::app::App) {
+    let Some(staged) = app.updates().begin_restart() else {
+        return;
+    };
+    let state = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("update-restart".into())
+        .spawn(move || {
+            restart_with(
+                &app,
+                &staged,
+                |staged| {
+                    let hidden = crate::gui::main_window_hidden();
+                    launch_install_helper(app.paths(), staged, hidden, true)
+                },
+                crate::gui::report_update_outcome,
+            );
+        });
+    if let Err(error) = spawned {
+        state.updates().end_restart(true);
+        crate::logging::record(
+            crate::logging::Event::warn("update.check_spawn").detail(format!(
+                "The restart for the update could not be started: {error}"
+            )),
+        );
+    }
+}
+
+fn restart_with(
+    app: &crate::app::App,
+    staged: &StagedUpdate,
+    launch: impl FnOnce(&StagedUpdate) -> Result<Child>,
+    report: impl FnOnce(&UpdateOutcome),
+) {
+    let started = verify_staged(app.paths(), staged).and_then(|()| {
+        if app.computer_shuts_down() {
+            return Ok(false);
         }
-        Err(error) => {
-            let folder = quarantine_file(ctx.paths, &destination).ok();
-            UpdateOutcome {
-                success: false,
-                message: crate::i18n::ui_format!(
-                    "Kurulum yolu belirlenemedi: {error:#}{moved}",
-                    "The install path could not be determined: {error:#}{moved}",
-                    error = error,
-                    moved = folder
-                        .as_ref()
-                        .map(|f| crate::i18n::ui_format!(
-                            "\n\nKurulum dosyası şu klasöre taşındı:\n{0}",
-                            "\n\nThe installer file was moved to this folder:\n{0}",
-                            f.display()
-                        ))
-                        .unwrap_or_default()
-                ),
-                quarantine: folder,
-                dry_run: false,
-            }
+        app.updates()
+            .start_helper(
+                |stage| matches!(stage, Stage::Restarting(_)),
+                || launch(staged),
+            )
+            .map_err(|error| Box::new(helper_failure(app.paths(), staged, &error)))
+    });
+    match started {
+        // The window observes the request on its refresh timer and exits through the normal
+        // graceful path.
+        Ok(true) => app.request_quit(),
+        Ok(false) => app.updates().end_restart(true),
+        Err(outcome) => {
+            app.updates().end_restart(false);
+            report(&outcome);
         }
     }
+}
+
+/// The outcome of a helper that could not be started. Its Setup moves into quarantine.
+fn helper_failure(paths: &AppPaths, staged: &StagedUpdate, error: &anyhow::Error) -> UpdateOutcome {
+    let folder = quarantine_file(paths, &staged.setup).ok();
+    let moved = folder
+        .as_ref()
+        .map(|f| {
+            crate::i18n::ui_format!(
+                "\n\nKurulum dosyası şu klasöre taşındı:\n{0}",
+                "\n\nThe installer file was moved to this folder:\n{0}",
+                f.display()
+            )
+        })
+        .unwrap_or_default();
+    UpdateOutcome {
+        message: crate::i18n::ui_format!(
+            "Kurulum başlatılamadı: {error:#}{moved}",
+            "The installation could not be started: {error:#}{moved}",
+            error = error,
+            moved = moved
+        ),
+        quarantine: folder,
+        ..UpdateOutcome::default()
+    }
+}
+
+/// The last step of the process, once its windows are gone and its downloads are saved: starts
+/// the installation when the user has exited the app while a verified Setup waited.
+pub fn install_on_exit(app: &crate::app::App) {
+    install_on_exit_with(app, EXIT_CHECK, |staged, hidden| {
+        launch_install_helper(app.paths(), staged, hidden, false)
+    });
+}
+
+fn install_on_exit_with(
+    app: &crate::app::App,
+    limit: Duration,
+    launch: impl FnOnce(&StagedUpdate, bool) -> Result<Child>,
+) {
+    let Some((staged, hidden)) = app.updates().leaving() else {
+        return;
+    };
+    // A disk that does not answer must not keep the process: the Setup then stays for the next
+    // start, which offers the update again.
+    let (sender, checked) = std::sync::mpsc::channel();
+    let (paths, setup) = (app.paths().clone(), staged.clone());
+    let spawned = std::thread::Builder::new()
+        .name("update-exit-check".into())
+        .spawn(move || {
+            let _ = sender.send(verify_staged(&paths, &setup));
+        });
+    let started = match spawned.map(|_| checked.recv_timeout(limit)) {
+        Ok(Ok(Ok(()))) if app.computer_shuts_down() => Err("Windows shuts down".to_owned()),
+        Ok(Ok(Ok(()))) => app
+            .updates()
+            .start_helper(
+                |stage| matches!(stage, Stage::Leaving(..)),
+                || launch(&staged, hidden),
+            )
+            .map_err(|error| helper_failure(app.paths(), &staged, &error).dialog_text()),
+        Ok(Ok(Err(outcome))) => Err(outcome.dialog_text()),
+        Ok(Err(_)) => Err("The check of the Setup did not end in time".to_owned()),
+        Err(error) => Err(format!(
+            "The check of the Setup could not be started: {error}"
+        )),
+    };
+    let event = match started {
+        Ok(true) => crate::logging::Event::info("update.exit_install")
+            .detail(format!("Setup {} starts", staged.manifest.version)),
+        Ok(false) => crate::logging::Event::info("update.exit_install")
+            .detail("Not installed: another exit was asked for"),
+        Err(reason) => {
+            crate::logging::Event::warn("update.exit_install").detail(reason.replace('\n', " "))
+        }
+    };
+    crate::logging::record(event);
+}
+
+/// Whether Windows is ending the session.
+pub(crate) fn session_ending() -> bool {
+    unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
 }
 
 static CHECK_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1415,10 +1765,15 @@ fn feed_answered(feed: &Result<UpdateManifest, anyhow::Error>) -> bool {
 fn stamp_update_check(app: &crate::app::App) {
     let mut stamped = app.snapshot().settings;
     stamped.last_update_check = chrono::Local::now().timestamp();
-    if let Err(error) = app.update_settings_quiet(stamped) {
-        crate::logging::record(crate::logging::Event::warn("update.settings_save").detail(
-            format!("The update check time could not be saved: {error:#}"),
-        ));
+    save_settings(app, stamped, "The update check time could not be saved");
+}
+
+fn save_settings(app: &crate::app::App, settings: Settings, failure: &str) {
+    if let Err(error) = app.update_settings_quiet(settings) {
+        crate::logging::record(
+            crate::logging::Event::warn("update.settings_save")
+                .detail(format!("{failure}: {error:#}")),
+        );
     }
 }
 
@@ -1428,22 +1783,58 @@ fn checked_recently(last_check: i64, now: i64) -> bool {
     last_check > 0 && (0..24 * 3600).contains(&(now - last_check))
 }
 
-/// Ends an update attempt. The helper that installs the update waits for this process to exit, so
-/// after a started installation the application quits at once and no dialog may come first. Any
-/// other outcome goes to `report`.
+/// The version the title and the menus announce, and whether its Setup waits for a restart.
+pub(crate) fn announced(app: &crate::app::App) -> Option<(String, bool)> {
+    match app.updates().waiting() {
+        Some(version) => Some((version, true)),
+        None => available_version().map(|version| (version, false)),
+    }
+}
+
+/// Ends an update attempt. A verified Setup waits, and the main window tells the user; any other
+/// outcome goes to `report`.
 fn finish_update(
     app: &crate::app::App,
-    outcome: &UpdateOutcome,
+    mut outcome: UpdateOutcome,
     report: impl FnOnce(&UpdateOutcome),
 ) {
-    if outcome.success && !outcome.dry_run {
-        // The GUI loop observes the request on its refresh timer and exits through the normal
-        // graceful path. Until then the status line keeps telling that the app will reopen.
-        let _ = app.dispatch(crate::model::Action::Quit);
-        return;
+    let staged = outcome.staged.take();
+    let waits = staged.is_some();
+    app.updates().end_work(staged);
+    if !waits {
+        report(&outcome);
     }
-    publish_progress(None);
-    report(outcome);
+}
+
+/// Offers the newer version of `manifest` and does what the user picks.
+fn offer(app: &crate::app::App, network: &NetworkGovernor, manifest: UpdateManifest) {
+    note_available(&manifest.version);
+    match crate::gui::offer_update(&manifest) {
+        Some(UpdateDecision::Install) => {
+            let ctx = UpdateContext {
+                paths: app.paths(),
+                network,
+                state: app.updates(),
+                installed: is_installed_copy(),
+                dry_run: std::env::var_os("SSDOWNLOAD_UPDATE_DRY_RUN").is_some_and(|v| v == "1"),
+            };
+            let outcome = run_update(&ctx, &manifest);
+            finish_update(app, outcome, crate::gui::report_update_outcome);
+        }
+        Some(UpdateDecision::Skip) => {
+            let mut next = app.snapshot().settings;
+            next.skipped_update_version = Some(manifest.version);
+            save_settings(app, next, "The skipped version could not be saved");
+        }
+        Some(UpdateDecision::Later) | None => {}
+    }
+}
+
+/// The right to check for an update: no check runs, and no Setup is on its way or waits. A Setup
+/// that waits is installed first; a version published meanwhile is found after that.
+fn acquire_check(app: &crate::app::App) -> Option<CheckInFlight> {
+    // The state is read under the guard: a running attempt changes it before it lets go.
+    CheckInFlight::acquire().filter(|_| app.updates().view().is_none())
 }
 
 /// The check the application makes by itself: on a background thread, once a day, with a native
@@ -1457,14 +1848,13 @@ pub(crate) fn automatic_check(app: crate::app::App) {
         return;
     }
     // A check already in flight covers this one; it reports its own outcome.
-    let Some(guard) = CheckInFlight::acquire() else {
+    let Some(guard) = acquire_check(&app) else {
         return;
     };
     let spawned = std::thread::Builder::new()
         .name("update-check".into())
         .spawn(move || {
             let _guard = guard;
-            let paths = app.paths().clone();
             let network = app.network_governor();
             let settings = app.snapshot().settings;
             let feed = fetch_feed(&network);
@@ -1472,35 +1862,8 @@ pub(crate) fn automatic_check(app: crate::app::App) {
             if feed_answered(&feed) {
                 stamp_update_check(&app);
             }
-            let CheckOutcome::Available(manifest) = check_with_feed(&settings, feed) else {
-                return;
-            };
-            note_available(&manifest.version);
-            if let Some(decision) = crate::gui::offer_update(&manifest) {
-                match decision {
-                    UpdateDecision::Install => {
-                        let ctx = UpdateContext {
-                            paths: &paths,
-                            network: &network,
-                            dry_run: std::env::var_os("SSDOWNLOAD_UPDATE_DRY_RUN")
-                                .is_some_and(|v| v == "1"),
-                        };
-                        let outcome = run_update(&ctx, &manifest);
-                        finish_update(&app, &outcome, crate::gui::report_update_outcome);
-                    }
-                    UpdateDecision::Skip => {
-                        let mut next = app.snapshot().settings;
-                        next.skipped_update_version = Some(manifest.version);
-                        if let Err(error) = app.update_settings_quiet(next) {
-                            crate::logging::record(
-                                crate::logging::Event::warn("update.settings_save").detail(
-                                    format!("The skipped version could not be saved: {error:#}"),
-                                ),
-                            );
-                        }
-                    }
-                    UpdateDecision::Later => {}
-                }
+            if let CheckOutcome::Available(manifest) = check_with_feed(&settings, feed) {
+                offer(&app, &network, manifest);
             }
         });
     if let Err(error) = spawned {
@@ -1519,9 +1882,10 @@ pub enum UpdateDecision {
 }
 
 /// "Güncellemeleri şimdi denetle" entry point: explicit, bypasses the daily
-/// gate and the skip-version preference, and always reports its outcome.
+/// gate and the skip-version preference, and always reports its outcome. The window shows an
+/// update that is on its way or waits instead of calling this.
 pub fn check_now(app: crate::app::App) {
-    let Some(guard) = CheckInFlight::acquire() else {
+    let Some(guard) = acquire_check(&app) else {
         // The in-flight check owns the staged Setup and reports its own result.
         crate::gui::report_update_text(crate::i18n::ui(
             "Güncelleme denetimi zaten sürüyor.",
@@ -1533,62 +1897,25 @@ pub fn check_now(app: crate::app::App) {
         .name("update-check-now".into())
         .spawn(move || {
             let _guard = guard;
-            let paths = app.paths().clone();
             let network = app.network_governor();
             let result = fetch_feed(&network);
             if feed_answered(&result) {
                 stamp_update_check(&app);
             }
             match result {
-                Ok(manifest) => {
-                    if is_newer(env!("CARGO_PKG_VERSION"), &manifest.version) {
-                        note_available(&manifest.version);
-                        if let Some(decision) = crate::gui::offer_update(&manifest) {
-                            match decision {
-                                UpdateDecision::Install => {
-                                    let ctx = UpdateContext {
-                                        paths: &paths,
-                                        network: &network,
-                                        dry_run: std::env::var_os("SSDOWNLOAD_UPDATE_DRY_RUN")
-                                            .is_some_and(|v| v == "1"),
-                                    };
-                                    let outcome = run_update(&ctx, &manifest);
-                                    finish_update(
-                                        &app,
-                                        &outcome,
-                                        crate::gui::report_update_outcome,
-                                    );
-                                }
-                                UpdateDecision::Skip => {
-                                    let mut next = app.snapshot().settings;
-                                    next.skipped_update_version = Some(manifest.version);
-                                    if let Err(error) = app.update_settings_quiet(next) {
-                                        crate::logging::record(
-                                            crate::logging::Event::warn("update.settings_save")
-                                                .detail(format!(
-                                                "The skipped version could not be saved: {error:#}"
-                                            )),
-                                        );
-                                    }
-                                }
-                                UpdateDecision::Later => {}
-                            }
-                        }
-                    } else {
-                        crate::gui::report_update_text(&crate::i18n::ui_format!(
-                            "SSDownload güncel: sürüm {0} kullanımda.",
-                            "SSDownload is up to date; version {0} is in use.",
-                            env!("CARGO_PKG_VERSION")
-                        ));
-                    }
+                Ok(manifest) if is_newer(env!("CARGO_PKG_VERSION"), &manifest.version) => {
+                    offer(&app, &network, manifest);
                 }
-                Err(error) => {
-                    crate::gui::report_update_text(&crate::i18n::ui_format!(
-                        "Güncelleme denetimi başarısız: {error:#}",
-                        "The update check failed: {error:#}",
-                        error = error
-                    ));
-                }
+                Ok(_) => crate::gui::report_update_text(&crate::i18n::ui_format!(
+                    "SSDownload güncel: sürüm {0} kullanımda.",
+                    "SSDownload is up to date; version {0} is in use.",
+                    env!("CARGO_PKG_VERSION")
+                )),
+                Err(error) => crate::gui::report_update_text(&crate::i18n::ui_format!(
+                    "Güncelleme denetimi başarısız: {error:#}",
+                    "The update check failed: {error:#}",
+                    error = error
+                )),
             }
         });
     if let Err(error) = spawned {
@@ -1801,6 +2128,13 @@ mod tests {
         sha256: &str,
         marker: &Path,
     ) -> bool {
+        run_helper(root, setup, sha256, marker, true);
+        wait_for_reopen(root)
+    }
+
+    /// Runs the helper script to completion over the stand-in, with `reopen` for a restart and
+    /// without it for an exit.
+    fn run_helper(root: &Path, setup: &Path, sha256: &str, marker: &Path, reopen: bool) {
         let target = root.join("ssdownload.cmd");
         let reopened = root.join("reopened.txt");
         fs::write(
@@ -1820,9 +2154,14 @@ mod tests {
             sha256,
             marker,
             "9.9.9",
+            reopen,
         );
         let status = helper_command(&script).status().expect("powershell starts");
         assert!(status.success(), "the helper itself must finish cleanly");
+    }
+
+    fn wait_for_reopen(root: &Path) -> bool {
+        let reopened = root.join("reopened.txt");
         // The helper has started the stand-in and gone; when the stand-in runs is up to the
         // machine, and only a hang reaches the end of the wait.
         let deadline = std::time::Instant::now() + Duration::from_secs(180);
@@ -2025,41 +2364,523 @@ mod tests {
         fs::remove_dir_all(root).ok();
     }
 
+    /// The bytes of a file that passes for a Setup, and their digest.
+    fn plausible_setup(len: usize) -> (Vec<u8>, String) {
+        let mut image = vec![0u8; len];
+        image[..2].copy_from_slice(b"MZ");
+        image[0x3c..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+        image[0x40..0x44].copy_from_slice(b"PE\0\0");
+        let sha256 = hex::encode(Sha256::digest(&image));
+        (image, sha256)
+    }
+
+    /// An app over a profile of its own.
+    struct TestApp {
+        app: crate::app::App,
+        root: PathBuf,
+    }
+
+    impl TestApp {
+        fn open(name: &str) -> Self {
+            let root = temp_root(name);
+            let app = crate::app::App::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+            Self { app, root }
+        }
+
+        /// The app with the verified Setup of version 9.9.9 waiting.
+        fn waiting(name: &str) -> Self {
+            let test = Self::open(name);
+            test.stage(MIN_SETUP_BYTES as usize);
+            test
+        }
+
+        fn stage(&self, len: usize) {
+            let (image, sha256) = plausible_setup(len);
+            let setup = staged_setup_path(self.app.paths(), "9.9.9");
+            fs::create_dir_all(setup.parent().unwrap()).unwrap();
+            fs::write(&setup, image).unwrap();
+            self.app.updates().end_work(Some(StagedUpdate {
+                manifest: UpdateManifest {
+                    version: "9.9.9".into(),
+                    url: String::new(),
+                    sha256,
+                },
+                setup,
+            }));
+        }
+
+        fn setup(&self) -> PathBuf {
+            staged_setup_path(self.app.paths(), "9.9.9")
+        }
+
+        fn waits(&self) -> bool {
+            self.app.updates().view() == Some(UpdateView::Ready("9.9.9".into()))
+        }
+
+        /// Presses Restart now with `launch` for the helper; returns what the user is told.
+        fn restart(&self, launch: impl FnOnce(&StagedUpdate) -> Result<Child>) -> Vec<String> {
+            let mut told = Vec::new();
+            if let Some(staged) = self.app.updates().begin_restart() {
+                restart_with(&self.app, &staged, launch, |outcome| {
+                    told.push(outcome.dialog_text())
+                });
+            }
+            told
+        }
+
+        /// Ends the app as `main` does; returns whether a helper was started, and for a window
+        /// that was hidden or not.
+        fn end(&self) -> Option<bool> {
+            self.app.shutdown();
+            let mut started = None;
+            install_on_exit_with(&self.app, Duration::from_secs(60), |staged, hidden| {
+                assert_eq!(staged.setup, self.setup());
+                started = Some(hidden);
+                waiting_helper()
+            });
+            started
+        }
+
+        fn quarantined(&self) -> usize {
+            fs::read_dir(self.root.join("update-quarantine"))
+                .map(|folders| folders.count())
+                .unwrap_or_default()
+        }
+    }
+
+    impl Drop for TestApp {
+        fn drop(&mut self) {
+            // Ends a helper that still waits.
+            self.app.updates().withdraw();
+            self.app.shutdown();
+            fs::remove_dir_all(&self.root).ok();
+        }
+    }
+
+    /// A process that only waits, as the helper does.
+    fn waiting_helper() -> Result<Child> {
+        use std::os::windows::process::CommandExt;
+        Ok(std::process::Command::new("ping.exe")
+            .args(["-n", "120", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .creation_flags(0x08000000)
+            .spawn()?)
+    }
+
+    fn no_helper(_: &StagedUpdate) -> Result<Child> {
+        panic!("no installation may start")
+    }
+
     #[test]
-    fn a_started_installation_quits_the_app_and_anything_else_is_reported() {
-        let root = temp_root("finish");
-        let app = crate::app::App::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    fn a_verified_setup_waits_instead_of_closing_the_app_and_anything_else_is_reported() {
+        let test = TestApp::open("finish");
+        let app = &test.app;
         let mut reported = Vec::new();
-        for outcome in [
-            UpdateOutcome {
-                message: "failed".into(),
+        for (success, message) in [(false, "failed"), (true, "portable")] {
+            app.updates().work(UpdateProgress {
+                version: "9.9.9".into(),
+                message: String::new(),
+                downloaded: 0,
+                total: None,
+            });
+            let outcome = UpdateOutcome {
+                success,
+                message: message.into(),
                 ..UpdateOutcome::default()
-            },
-            UpdateOutcome {
-                success: true,
-                dry_run: true,
-                message: "portable".into(),
-                ..UpdateOutcome::default()
-            },
-        ] {
-            finish_update(&app, &outcome, |outcome| {
+            };
+            finish_update(app, outcome, |outcome| {
                 reported.push(outcome.message.clone())
             });
+            assert_eq!(app.updates().view(), None, "{message}");
         }
         assert_eq!(reported, ["failed", "portable"]);
-        assert!(!app.quit_requested());
 
-        let started = UpdateOutcome {
-            success: true,
-            ..UpdateOutcome::default()
-        };
-        finish_update(&app, &started, |_| {
-            panic!("the helper waits for this process: no dialog may hold it")
+        let _guard = FEED_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let (body, sha256) = plausible_setup(MIN_SETUP_BYTES as usize);
+        let (url, server) = serve_once(body);
+        std::env::set_var("SSDOWNLOAD_UPDATE_FEED", "http://127.0.0.1:1");
+        let outcome = run_update(
+            &UpdateContext {
+                paths: app.paths(),
+                network: &NetworkGovernor::new(4),
+                state: app.updates(),
+                installed: true,
+                dry_run: false,
+            },
+            &UpdateManifest {
+                version: "9.9.9".into(),
+                url,
+                sha256,
+            },
+        );
+        std::env::remove_var("SSDOWNLOAD_UPDATE_FEED");
+        server.join().unwrap();
+        assert!(
+            matches!(app.updates().view(), Some(UpdateView::Download(_))),
+            "it is shown while it is downloaded and verified"
+        );
+        finish_update(app, outcome, |outcome| {
+            panic!("the window tells it: {}", outcome.message)
         });
-        assert!(app.quit_requested());
-        app.shutdown();
-        drop(app);
+        assert!(test.waits());
+        assert!(test.setup().is_file());
+        assert_eq!(announced(app), Some(("9.9.9".into(), true)));
+        assert!(!app.quit_requested(), "the user decides when to restart");
+    }
+
+    #[test]
+    fn restart_now_starts_the_helper_and_closes_the_app() {
+        let test = TestApp::waiting("restart");
+        let mut setup = None;
+        let told = test.restart(|staged| {
+            setup = Some(staged.setup.clone());
+            assert!(
+                !test.app.quit_requested(),
+                "the app closes after the helper has started"
+            );
+            waiting_helper()
+        });
+        assert_eq!(setup, Some(test.setup()));
+        assert!(told.is_empty(), "{told:?}");
+        assert!(test.app.quit_requested());
+        assert!(matches!(
+            test.app.updates().view(),
+            Some(UpdateView::Restart(_))
+        ));
+        test.app.updates().user_exits(false);
+        assert_eq!(test.end(), None, "one helper is enough");
+        assert!(test.setup().is_file(), "the helper reads it");
+    }
+
+    #[test]
+    fn a_helper_that_cannot_be_started_is_told_and_leaves_the_app_open() {
+        let test = TestApp::waiting("restart-no-helper");
+        let told =
+            crate::i18n::with_language("en", || test.restart(|_| bail!("powershell is blocked")));
+        assert_eq!(told.len(), 1);
+        assert!(told[0].contains("powershell is blocked"), "{told:?}");
+        assert!(!test.app.quit_requested());
+        assert_eq!(test.app.updates().view(), None);
+        assert_eq!(test.quarantined(), 1);
+    }
+
+    #[test]
+    fn a_setup_that_waits_is_installed_when_the_user_exits() {
+        for hidden in [false, true] {
+            let test = TestApp::waiting("exit");
+            test.app.updates().user_exits(hidden);
+            assert_eq!(test.end(), Some(hidden));
+            assert!(test.setup().is_file(), "the helper reads it");
+        }
+        // The exit overtakes a restart that still checks the Setup.
+        let test = TestApp::waiting("exit-restart");
+        let staged = test.app.updates().begin_restart().unwrap();
+        test.app.updates().user_exits(false);
+        restart_with(&test.app, &staged, no_helper, |_| panic!("nothing to tell"));
+        assert_eq!(test.end(), Some(false));
+    }
+
+    #[test]
+    fn no_exit_but_the_user_s_installs() {
+        use crate::model::Action;
+        type Exit = fn(&TestApp);
+        let exits: [(&str, Exit); 6] = [
+            ("the process ends without an exit", |_| {}),
+            ("another program asks for it", |test| {
+                test.app.dispatch(Action::Quit).unwrap()
+            }),
+            ("Windows ends the session", |test| {
+                test.app.updates().withdraw()
+            }),
+            ("another program asks before the user exits", |test| {
+                test.app.dispatch(Action::Quit).unwrap();
+                test.app.updates().user_exits(false);
+            }),
+            ("another program asks while the user exits", |test| {
+                test.app.updates().user_exits(false);
+                test.app.dispatch(Action::Quit).unwrap();
+            }),
+            (
+                "another program asks once the app is shutting down",
+                |test| {
+                    test.app.updates().user_exits(false);
+                    test.app.shutdown();
+                    test.app.dispatch(Action::Quit).unwrap_err();
+                },
+            ),
+        ];
+        for (name, exit) in exits {
+            let test = TestApp::waiting("exit-other");
+            exit(&test);
+            assert_eq!(test.end(), None, "{name}");
+            assert!(test.setup().is_file(), "{name}: the next start finds it");
+        }
+    }
+
+    #[test]
+    fn a_helper_that_waits_is_ended_when_another_program_closes_the_app() {
+        let test = TestApp::waiting("exit-helper");
+        let mut helper = 0;
+        test.restart(|_| {
+            let child = waiting_helper()?;
+            helper = child.id();
+            Ok(child)
+        });
+        let running = |id: u32| {
+            let list = std::process::Command::new("tasklist.exe")
+                .args(["/nh", "/fi", &format!("PID eq {id}")])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&list.stdout).contains(&id.to_string())
+        };
+        assert!(running(helper));
+        test.app.dispatch(crate::model::Action::Quit).unwrap();
+        let limit = std::time::Instant::now() + Duration::from_secs(20);
+        while running(helper) {
+            assert!(std::time::Instant::now() < limit, "the helper is ended");
+        }
+    }
+
+    #[test]
+    fn a_shutdown_that_a_completion_action_asked_for_installs_nothing() {
+        use crate::model::{Action, AddRequest, CompletionAction, DownloadKind};
+        let server = crate::test_http::Server::start(crate::test_http::Config {
+            size: 4096,
+            ..Default::default()
+        });
+        for restart in [false, true] {
+            let test = TestApp::waiting("exit-shutdown");
+            let mut queue = test.app.snapshot().settings.queues.remove(0);
+            queue.completion = CompletionAction::ShutdownComputer {
+                countdown_seconds: 1,
+            };
+            test.app
+                .dispatch(Action::UpdateQueuePolicy { queue })
+                .unwrap();
+            let request = AddRequest {
+                url: server.url("/done.bin"),
+                kind: DownloadKind::File,
+                directory: Some(test.root.join("out")),
+                ..Default::default()
+            };
+            test.app.dispatch(Action::Add { request }).unwrap();
+            let limit = std::time::Instant::now() + Duration::from_secs(60);
+            while !test.app.computer_shuts_down() {
+                assert!(std::time::Instant::now() < limit, "Windows is asked");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            if restart {
+                assert!(test.restart(no_helper).is_empty());
+                assert!(test.waits(), "the choice stays if Windows calls it off");
+            } else {
+                test.app.updates().user_exits(false);
+                assert_eq!(test.end(), None);
+            }
+            assert!(test.setup().is_file());
+        }
+    }
+
+    #[test]
+    fn a_setup_that_changed_while_it_waited_is_moved_away_and_never_run() {
+        type Change = fn(&Path);
+        let changes: [(&str, Change, usize); 4] = [
+            (
+                "other bytes",
+                |setup| {
+                    let mut image = fs::read(setup).unwrap();
+                    *image.last_mut().unwrap() ^= 1;
+                    fs::write(setup, image).unwrap();
+                },
+                1,
+            ),
+            ("cut off", |setup| fs::write(setup, b"MZ").unwrap(), 1),
+            (
+                "longer",
+                |setup| {
+                    let mut image = fs::read(setup).unwrap();
+                    image.push(0);
+                    fs::write(setup, image).unwrap();
+                },
+                1,
+            ),
+            ("gone", |setup| fs::remove_file(setup).unwrap(), 0),
+        ];
+        for (name, change, moved) in changes {
+            let test = TestApp::waiting("changed-restart");
+            change(&test.setup());
+            let told = test.restart(no_helper);
+            assert_eq!(told.len(), 1, "{name}: the user is told");
+            assert!(!test.app.quit_requested(), "{name}: the app stays open");
+            assert_eq!(test.app.updates().view(), None, "{name}: nothing waits");
+            assert!(!test.setup().exists(), "{name}");
+            if moved == 1 {
+                assert_eq!(test.quarantined(), 1, "{name}");
+            }
+
+            let test = TestApp::waiting("changed-exit");
+            change(&test.setup());
+            test.app.updates().user_exits(false);
+            assert_eq!(test.end(), None, "{name}");
+            assert!(!test.setup().exists(), "{name}");
+            if moved == 1 {
+                assert_eq!(test.quarantined(), 1, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_check_of_the_setup_that_does_not_end_does_not_hold_the_exit() {
+        let test = TestApp::open("exit-slow");
+        test.stage(16 * 1024 * 1024);
+        test.app.updates().user_exits(false);
+        test.app.shutdown();
+        let mut started = false;
+        install_on_exit_with(&test.app, Duration::ZERO, |_, _| {
+            started = true;
+            waiting_helper()
+        });
+        assert!(!started);
+    }
+
+    #[test]
+    fn no_check_starts_while_an_update_is_on_its_way_or_waits() {
+        // The guard is one for the process: another test may hold it for a moment.
+        let acquired = |app: &crate::app::App| {
+            (0..100).any(|_| {
+                let free = acquire_check(app).is_some();
+                if !free {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                free
+            })
+        };
+        let test = TestApp::open("second-check");
+        assert!(acquired(&test.app));
+        test.app.updates().work(UpdateProgress {
+            version: "9.9.9".into(),
+            message: String::new(),
+            downloaded: 0,
+            total: None,
+        });
+        assert!(!acquired(&test.app), "it is downloaded");
+        test.stage(MIN_SETUP_BYTES as usize);
+        assert!(!acquired(&test.app), "it waits");
+        assert!(test.waits(), "the check leaves it alone");
+        test.app.updates().begin_restart().unwrap();
+        assert!(!acquired(&test.app), "it is checked again");
+        test.app.updates().end_restart(false);
+        assert!(acquired(&test.app), "it is gone");
+    }
+
+    #[test]
+    fn an_update_that_was_not_installed_is_offered_again_by_the_next_start() {
+        let settled = |root: &Path| {
+            let app = crate::app::App::open(AppPaths::new(root.into()).unwrap()).unwrap();
+            let settings = app.snapshot().settings;
+            let staged = staged_setup_path(app.paths(), "9.9.9").exists();
+            app.shutdown();
+            assert!(!staged, "the file moves into quarantine");
+            (settings.last_update_check, settings.skipped_update_version)
+        };
+        let now = chrono::Local::now().timestamp();
+        for (version, failed, offered) in [
+            ("9.9.9", false, true),
+            // The helper's report comes first; it does not repeat at every start.
+            ("9.9.9", true, false),
+            // This build is the update, or newer.
+            (env!("CARGO_PKG_VERSION"), false, false),
+        ] {
+            let test = TestApp::open("offer-again");
+            let mut settings = test.app.snapshot().settings;
+            settings.last_update_check = now;
+            settings.skipped_update_version = Some(version.into());
+            test.app.update_settings_quiet(settings).unwrap();
+            test.app.shutdown();
+            let setup = staged_setup_path(test.app.paths(), version);
+            fs::create_dir_all(setup.parent().unwrap()).unwrap();
+            fs::write(&setup, b"MZ").unwrap();
+            if failed {
+                fs::write(test.root.join(INSTALL_FAILURE_MARKER), "{}").unwrap();
+            }
+            let expected = if offered {
+                (0, None)
+            } else {
+                (now, Some(version.to_owned()))
+            };
+            assert_eq!(settled(&test.root), expected, "{version} failed={failed}");
+        }
+    }
+
+    /// A Setup that installs a program which notes its arguments in `asked.txt` and ends with
+    /// `code`.
+    fn setup_of_a_program_that_answers_with(root: &Path, code: u8) -> (PathBuf, String) {
+        let new = root.join("new.cmd");
+        fs::write(
+            &new,
+            format!(
+                "@echo off\r\necho %*>> \"{}\"\r\nexit {code}\r\n",
+                root.join("asked.txt").display()
+            ),
+        )
+        .unwrap();
+        let setup = root.join("Setup.cmd");
+        fs::write(
+            &setup,
+            format!(
+                "@echo off\r\ncopy /y \"{}\" \"{}\" >nul\r\nexit 0\r\n",
+                new.display(),
+                root.join("ssdownload.cmd").display()
+            ),
+        )
+        .unwrap();
+        let sha256 = hex::encode(Sha256::digest(fs::read(&setup).unwrap()));
+        (setup, sha256)
+    }
+
+    #[test]
+    fn an_update_installed_on_exit_leaves_the_app_closed() {
+        let root = temp_root("helper-exit");
+        let marker = root.join(INSTALL_FAILURE_MARKER);
+        let (setup, sha256) = setup_of_a_program_that_answers_with(&root, 0);
+        run_helper(&root, &setup, &sha256, &marker, false);
+        assert_eq!(
+            fs::read(root.join("ssdownload.cmd")).unwrap(),
+            fs::read(root.join("new.cmd")).unwrap(),
+            "the new program is there"
+        );
+        let asked = fs::read_to_string(root.join("asked.txt")).unwrap();
+        assert_eq!(asked.trim_end(), "--version", "it is not opened");
+        assert!(!root.join("reopened.txt").exists());
+        assert!(!marker.exists());
         fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_failure_on_exit_opens_the_app_that_reports_it() {
+        // A Setup that fails, and one whose program does not run.
+        let failing = |root: &Path| {
+            let setup = root.join("Setup.cmd");
+            fs::write(&setup, "@echo off\r\nexit 5\r\n").unwrap();
+            let sha256 = hex::encode(Sha256::digest(fs::read(&setup).unwrap()));
+            (setup, sha256)
+        };
+        let broken = |root: &Path| setup_of_a_program_that_answers_with(root, 3);
+        type Setup<'a> = &'a dyn Fn(&Path) -> (PathBuf, String);
+        for (setup, reason) in [
+            (&failing as Setup, "Setup exited with code 5"),
+            (&broken, "ended with code 3"),
+        ] {
+            let root = temp_root("helper-exit-failure");
+            let marker = root.join(INSTALL_FAILURE_MARKER);
+            let (setup, sha256) = setup(&root);
+            run_helper(&root, &setup, &sha256, &marker, false);
+            assert!(wait_for_reopen(&root), "{reason}");
+            let written = fs::read_to_string(&marker).unwrap();
+            assert!(written.contains(reason), "{written}");
+            fs::remove_dir_all(root).ok();
+        }
     }
 
     #[test]
@@ -2097,6 +2918,7 @@ mod tests {
             &"0".repeat(64),
             &root.join(INSTALL_FAILURE_MARKER),
             "9.9.9",
+            true,
         );
         let encode = |text: &str| {
             let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
@@ -2390,6 +3212,8 @@ mod tests {
             &UpdateContext {
                 paths: &paths,
                 network: &governor,
+                state: &UpdateState::default(),
+                installed: true,
                 dry_run: true,
             },
             &UpdateManifest {
@@ -2448,6 +3272,8 @@ mod tests {
             &UpdateContext {
                 paths,
                 network: &governor,
+                state: &UpdateState::default(),
+                installed: true,
                 dry_run: true,
             },
             &manifest,

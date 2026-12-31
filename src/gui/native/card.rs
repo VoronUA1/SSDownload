@@ -1,6 +1,6 @@
 //! Small bottom-right cards: one download's mini view, the panel of running
-//! downloads, the completion card with its open actions and the countdown to a
-//! shutdown or a program. Cards stack above the taskbar, follow the colour scheme
+//! downloads, the completion card with its open actions, the countdown to a
+//! shutdown or a program and the update of the app. Cards stack above the taskbar, follow the colour scheme
 //! (the system colours in high contrast) and can be pinned on top. What a card offers
 //! to press is a push button of the card whose face the card draws, so the keyboard
 //! and screen readers reach it like any other.
@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::model::CompletionCountdown;
+use crate::update::UpdateView;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, ReleaseCapture, SetActiveWindow, SetCapture,
@@ -18,6 +19,7 @@ const TIMER_CARD: usize = 7;
 /// A completion card leaves by itself after this long unless the user is working in it.
 const DONE_LIFETIME: Duration = Duration::from_secs(12);
 const CARD_WIDTH: i32 = 340;
+const PAD: i32 = 14;
 const HEADER: i32 = 34;
 const ROW: i32 = 54;
 const FOOTER: i32 = 40;
@@ -32,6 +34,9 @@ const MODERN_HEADER: i32 = 48;
 const MODERN_ROW: i32 = 66;
 const MODERN_FOOTER: i32 = 48;
 const MODERN_TARGET: i32 = 32;
+/// The space above each explanation under the rows, and below the last one.
+const NOTE_GAP: i32 = 6;
+const NOTE_END: i32 = 12;
 
 fn card_width(modern: bool) -> i32 {
     if modern {
@@ -58,6 +63,40 @@ pub(super) enum CardKind {
     /// It stays on top and shows whatever the main window does, and the taskbar and Alt+Tab
     /// reach it.
     Countdown,
+    /// The update of the app: its download, then the choice when to install it. It stays on top and
+    /// is reached like the countdown, and closing it changes nothing about the update.
+    Update(UpdateCard),
+}
+
+/// What the card of an update shows.
+#[derive(Clone, PartialEq)]
+pub(super) struct UpdateCard {
+    view: UpdateView,
+    /// The running downloads that go on after a restart.
+    running: usize,
+}
+
+impl UpdateCard {
+    /// The update of `app` now; `None` when there is nothing to show.
+    fn of(app: &App) -> Option<Self> {
+        let view = app.updates().view()?;
+        // A download that a page of the browser carries stops with the app.
+        let running = app
+            .snapshot()
+            .jobs
+            .iter()
+            .filter(|job| job.state.is_active() && !job.browser_transfer_authorized)
+            .count();
+        Some(Self { view, running })
+    }
+
+    /// The step the update is at, while it is on its way.
+    fn progress(&self) -> Option<&UpdateProgress> {
+        match &self.view {
+            UpdateView::Download(progress) | UpdateView::Restart(progress) => Some(progress),
+            UpdateView::Ready(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -70,6 +109,7 @@ enum CardAction {
     Pin,
     Close,
     CancelCountdown,
+    RestartNow,
 }
 
 /// What the face of a control shows.
@@ -208,7 +248,7 @@ pub(super) unsafe fn register_card_class(instance: HINSTANCE, icon: HICON) -> bo
 /// shows that download's completion itself, so it stands in for its completion card.
 fn shows(open: &CardKind, kind: &CardKind) -> bool {
     match (open, kind) {
-        (CardKind::Panel, CardKind::Panel) => true,
+        (CardKind::Panel, CardKind::Panel) | (CardKind::Update(_), CardKind::Update(_)) => true,
         (CardKind::Jobs(a), CardKind::Jobs(b)) => a == b,
         (CardKind::Done(a), CardKind::Done(b)) => a == b,
         (CardKind::Jobs(jobs), CardKind::Done(job)) => {
@@ -219,8 +259,8 @@ fn shows(open: &CardKind, kind: &CardKind) -> bool {
 }
 
 /// Opens a card; a card that already shows the same downloads is raised instead of
-/// duplicated.
-pub(super) unsafe fn open_card(owner: HWND, app: App, kind: CardKind) {
+/// duplicated. Null when the window cannot be created.
+pub(super) unsafe fn open_card(owner: HWND, app: App, kind: CardKind) -> HWND {
     let existing = CARDS.with(|cards| cards.borrow().clone());
     for hwnd in existing {
         let raw = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut CardUi;
@@ -229,6 +269,11 @@ pub(super) unsafe fn open_card(owner: HWND, app: App, kind: CardKind) {
         }
         if shows(&(*raw).kind, &kind) {
             (*raw).opened = Instant::now();
+            if matches!(kind, CardKind::Update(_)) {
+                (*raw).kind = kind;
+                stack_cards();
+                describe(&*raw);
+            }
             SetWindowPos(
                 hwnd,
                 HWND_TOP,
@@ -239,14 +284,60 @@ pub(super) unsafe fn open_card(owner: HWND, app: App, kind: CardKind) {
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
             );
             InvalidateRect(hwnd, null(), 1);
-            return;
+            if needs_telling(&(*raw).kind) {
+                announce(hwnd);
+            }
+            return hwnd;
         }
     }
-    // Nobody asked for a completion card, so a screen reader has to be told of it.
-    let announced = matches!(kind, CardKind::Done(_));
+    let announced = needs_telling(&kind);
     let hwnd = create_card(owner, app, kind, primary_dpi());
     if announced && !hwnd.is_null() {
         announce(hwnd);
+    }
+    hwnd
+}
+
+/// Whether nobody asked for the card, so a screen reader has to be told of it.
+fn needs_telling(kind: &CardKind) -> bool {
+    match kind {
+        CardKind::Done(_) => true,
+        CardKind::Update(update) => matches!(update.view, UpdateView::Ready(_)),
+        _ => false,
+    }
+}
+
+/// Shows the update of the app on its card, without activating it; null when there is none.
+pub(super) unsafe fn show_update(app: &App) -> HWND {
+    match UpdateCard::of(app) {
+        Some(update) => open_card(null_mut(), app.clone(), CardKind::Update(update)),
+        None => null_mut(),
+    }
+}
+
+/// Activates a card the user asked for, with the keyboard on its first button.
+pub(super) unsafe fn activate_card(hwnd: HWND) {
+    // The painting creates the buttons.
+    UpdateWindow(hwnd);
+    activate(hwnd);
+    let first = GetWindow(hwnd, GW_CHILD);
+    if !first.is_null() {
+        SetFocus(first);
+    }
+}
+
+/// Closes every card, for an app whose windows are gone.
+pub(super) unsafe fn close_cards() {
+    for hwnd in CARDS.with(|cards| cards.borrow().clone()) {
+        close_card(hwnd);
+    }
+}
+
+/// Gives screen readers the explanations a card paints under its rows.
+unsafe fn describe(card: &CardUi) {
+    let notes = card_notes(&card.kind);
+    if !notes.is_empty() {
+        set_accessible_description(card.hwnd, &notes.join(" "));
     }
 }
 
@@ -301,8 +392,11 @@ pub(super) unsafe fn show_countdown(owner: HWND, app: &App) {
 /// Creates a card for `dpi` and shows it without activating it; null when the window
 /// cannot be created.
 unsafe fn create_card(owner: HWND, app: App, kind: CardKind, dpi: u32) -> HWND {
-    let pinned = matches!(kind, CardKind::Done(_) | CardKind::Countdown);
-    let reach = if matches!(kind, CardKind::Countdown) {
+    let pinned = matches!(
+        kind,
+        CardKind::Done(_) | CardKind::Countdown | CardKind::Update(_)
+    );
+    let reach = if matches!(kind, CardKind::Countdown | CardKind::Update(_)) {
         WS_EX_APPWINDOW
     } else {
         WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
@@ -358,6 +452,7 @@ unsafe fn create_card(owner: HWND, app: App, kind: CardKind, dpi: u32) -> HWND {
         size_of::<u32>() as u32,
     );
     CARDS.with(|cards| cards.borrow_mut().push(hwnd));
+    describe(&*raw);
     trim_done_cards(hwnd);
     stack_cards();
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -430,7 +525,7 @@ fn card_jobs<'a>(kind: &CardKind, snapshot: &'a AppSnapshot) -> Vec<&'a Job> {
             jobs.truncate(PANEL_ROWS);
             jobs
         }
-        CardKind::Countdown => Vec::new(),
+        CardKind::Countdown | CardKind::Update(_) => Vec::new(),
     }
 }
 
@@ -447,15 +542,92 @@ fn in_panel(job: &Job) -> bool {
 }
 
 unsafe fn card_height(card: &CardUi) -> i32 {
-    let rows = match card.kind {
+    let rows = match &card.kind {
         CardKind::Countdown => 0,
+        CardKind::Update(update) => update.progress().is_some() as i32,
         _ => card_jobs(&card.kind, &card.app.snapshot()).len().max(1) as i32,
     };
-    if modern() {
-        modern_height(rows, card.dpi)
+    let (height, width, footer) = if modern() {
+        let width = MODERN_WIDTH - 2 * MODERN_PAD;
+        (modern_height(rows, card.dpi), width, MODERN_FOOTER)
     } else {
-        scale(HEADER + ROW * rows + FOOTER, card.dpi)
+        let height = scale(HEADER + ROW * rows + FOOTER, card.dpi);
+        (height, CARD_WIDTH - 2 * PAD, FOOTER)
+    };
+    height
+        + explained_height(
+            &card.kind,
+            card.font,
+            scale(width, card.dpi),
+            footer,
+            card.dpi,
+        )
+}
+
+/// What the explanations of a card add to its height: they stand in lines of `width`, and a card
+/// without buttons ends below them instead of with a `footer`.
+unsafe fn explained_height(kind: &CardKind, font: HFONT, width: i32, footer: i32, dpi: u32) -> i32 {
+    let CardKind::Update(update) = kind else {
+        return 0;
+    };
+    let dc = GetDC(null_mut());
+    let notes: i32 = card_notes(kind)
+        .iter()
+        .map(|note| note_height(dc, font, note, width) + scale(NOTE_GAP, dpi))
+        .sum();
+    ReleaseDC(null_mut(), dc);
+    let end = notes + scale(NOTE_END, dpi);
+    match update.view {
+        UpdateView::Ready(_) => end,
+        _ => end - scale(footer, dpi),
     }
+}
+
+unsafe fn note_height(dc: HDC, font: HFONT, note: &str, width: i32) -> i32 {
+    let mut text: Vec<u16> = note.encode_utf16().collect();
+    let mut area = RECT {
+        right: width,
+        ..zeroed()
+    };
+    let previous = SelectObject(dc, font as HGDIOBJ);
+    draw_text(dc, &mut text, &mut area, CARD_TEXT_FORMAT | DT_CALCRECT);
+    SelectObject(dc, previous);
+    area.bottom
+}
+
+/// Draws the explanations of a card one below the other from `top` on; returns where they end.
+unsafe fn paint_notes(
+    dc: HDC,
+    kind: &CardKind,
+    font: HFONT,
+    colour: u32,
+    (left, right): (i32, i32),
+    top: i32,
+    dpi: u32,
+) -> i32 {
+    let notes = card_notes(kind);
+    if notes.is_empty() {
+        return top;
+    }
+    let mut y = top;
+    let previous = SelectObject(dc, font as HGDIOBJ);
+    SetTextColor(dc, colour);
+    SetBkMode(dc, TRANSPARENT as i32);
+    for note in notes {
+        y += scale(NOTE_GAP, dpi);
+        let height = note_height(dc, font, &note, right - left);
+        let mut area = RECT {
+            left,
+            top: y,
+            right,
+            bottom: y + height,
+        };
+        let mut text: Vec<u16> = note.encode_utf16().collect();
+        draw_text(dc, &mut text, &mut area, CARD_TEXT_FORMAT);
+        y += height;
+    }
+    SelectObject(dc, previous);
+    y + scale(NOTE_END, dpi)
 }
 
 /// A burst of finished downloads would stack cards past the top of the screen,
@@ -588,10 +760,9 @@ unsafe fn text_at(dc: HDC, font: HFONT, colour: u32, text: &str, rect: RECT, fla
     SetBkMode(dc, TRANSPARENT as i32);
     let mut buffer: Vec<u16> = text.encode_utf16().collect();
     let mut area = rect;
-    DrawTextW(
+    draw_text(
         dc,
-        buffer.as_mut_ptr(),
-        buffer.len() as i32,
+        &mut buffer,
         &mut area,
         // A one-character glyph is never shortened to an ellipsis.
         flags
@@ -695,6 +866,12 @@ fn card_title(kind: &CardKind, snapshot: &AppSnapshot) -> String {
             .as_ref()
             .map(countdown_title)
             .unwrap_or_default(),
+        CardKind::Update(update) => match &update.view {
+            UpdateView::Download(progress) | UpdateView::Restart(progress) => {
+                update_title(&progress.version)
+            }
+            UpdateView::Ready(version) => update_ready_title(version),
+        },
     }
 }
 
@@ -718,6 +895,57 @@ fn countdown_title(countdown: &CompletionCountdown) -> String {
                 .to_string_lossy()
         ),
         CompletionAction::None | CompletionAction::Notify => String::new(),
+    }
+}
+
+/// The explanations under the rows of a card, each on lines of its own.
+fn card_notes(kind: &CardKind) -> Vec<String> {
+    let CardKind::Update(update) = kind else {
+        return Vec::new();
+    };
+    match update.view {
+        UpdateView::Download(_) => vec![crate::i18n::ui(
+            "Bu pencereyi kapatırsanız indirme sürer.",
+            "The download continues if you close this window.",
+        )
+        .to_string()],
+        UpdateView::Restart(_) => vec![crate::i18n::ui(
+            "SSDownload kapanır, güncellemeyi kurar ve yeniden açılır.",
+            "SSDownload closes, installs the update and opens again.",
+        )
+        .to_string()],
+        UpdateView::Ready(_) => {
+            let mut notes = vec![update_ready_text().to_string()];
+            if update.running > 0 {
+                notes.push(crate::i18n::ui_format!(
+                    "Süren indirmeler: {count}. Yeniden başlatmadan sonra devam ederler.",
+                    "Running downloads: {count}. They continue after the restart.",
+                    count = update.running
+                ));
+            }
+            notes.push(
+                crate::i18n::ui(
+                    "Daha sonra derseniz SSDownload'dan çıktığınızda kurulur ve uygulama kapalı kalır.",
+                    "If you choose Later, it is installed when you exit SSDownload, which then stays closed.",
+                )
+                .to_string(),
+            );
+            notes
+        }
+    }
+}
+
+/// The line under the bar of an update: how much is there of how much.
+fn update_detail(progress: &UpdateProgress) -> String {
+    match (progress.percent(), progress.total) {
+        (Some(percent), Some(total)) => format!(
+            "{} · {} / {}",
+            percent_text(percent),
+            format_bytes(progress.downloaded),
+            format_bytes(total)
+        ),
+        _ if progress.downloaded > 0 => format_bytes(progress.downloaded),
+        _ => String::new(),
     }
 }
 
@@ -791,23 +1019,42 @@ fn card_buttons(kind: &CardKind, jobs: &[&Job]) -> Vec<(String, CardAction)> {
             crate::i18n::ui("İptal", "Cancel").to_string(),
             CardAction::CancelCountdown,
         )],
+        CardKind::Update(update) => match update.view {
+            UpdateView::Ready(_) => vec![
+                (
+                    crate::i18n::ui("Şimdi yeniden başlat", "Restart now").to_string(),
+                    CardAction::RestartNow,
+                ),
+                // The update waits whether the card is there or not.
+                (
+                    crate::i18n::ui("Daha sonra", "Later").to_string(),
+                    CardAction::Close,
+                ),
+            ],
+            _ => Vec::new(),
+        },
     }
 }
 
 /// The glyph buttons at the end of a card's header, rightmost first: what each shows, does
 /// and is called, and whether it marks something on (a held pin). A countdown has none: its
-/// text needs the width, and it is left by cancelling.
+/// text needs the width, and it is left by cancelling. An update that waits is left by its Later
+/// button, and one on its way can only be closed.
 fn header_glyphs(kind: &CardKind, held: bool) -> Vec<(Glyph, CardAction, bool, String)> {
-    if matches!(kind, CardKind::Countdown) {
-        return Vec::new();
+    let close = (
+        Glyph::Close,
+        CardAction::Close,
+        false,
+        crate::i18n::ui("Kapat", "Close").to_string(),
+    );
+    match kind {
+        CardKind::Countdown => return Vec::new(),
+        CardKind::Update(update) if update.progress().is_some() => return vec![close],
+        CardKind::Update(_) => return Vec::new(),
+        _ => {}
     }
     let mut glyphs = vec![
-        (
-            Glyph::Close,
-            CardAction::Close,
-            false,
-            crate::i18n::ui("Kapat", "Close").to_string(),
-        ),
+        close,
         (
             if held { Glyph::Pinned } else { Glyph::Pin },
             CardAction::Pin,
@@ -942,7 +1189,8 @@ unsafe fn paint_modern(dc: HDC, client: RECT, card: &ModernCard) -> Vec<Control>
     let jobs = card_jobs(card.kind, card.snapshot);
     let done = matches!(card.kind, CardKind::Done(_));
 
-    let countdown = matches!(card.kind, CardKind::Countdown);
+    // These cards list no downloads.
+    let bare = matches!(card.kind, CardKind::Countdown | CardKind::Update(_));
 
     // The header: a completion's mark, the title and the buttons at the end.
     let mut left = pad;
@@ -992,7 +1240,7 @@ unsafe fn paint_modern(dc: HDC, client: RECT, card: &ModernCard) -> Vec<Control>
     let title = RECT {
         left,
         top: s(8),
-        right: right - if countdown { 0 } else { s(4) },
+        right: right - if controls.is_empty() { 0 } else { s(4) },
         bottom: s(8) + target,
     };
     text_at(
@@ -1006,7 +1254,7 @@ unsafe fn paint_modern(dc: HDC, client: RECT, card: &ModernCard) -> Vec<Control>
 
     // One row for each download.
     let mut y = s(MODERN_HEADER);
-    if jobs.is_empty() && !countdown {
+    if jobs.is_empty() && !bare {
         let message = RECT {
             left: pad,
             top: y,
@@ -1055,59 +1303,60 @@ unsafe fn paint_modern(dc: HDC, client: RECT, card: &ModernCard) -> Vec<Control>
                 look: Look::Glyph(glyph, true),
             });
         }
-        // A 1 px track with a 3 px rounded fill on it, as the list's bar.
-        let line = s(1).max(1);
-        let thickness = s(3).max(3);
-        let middle = y + s(32);
-        fill_colour(
-            dc,
-            &RECT {
-                left: pad,
-                top: middle - line / 2,
-                right: pad + width,
-                bottom: middle - line / 2 + line,
-            },
-            palette.strong_stroke,
-        );
-        let (start, end) = if job.state == JobState::Processing {
+        let filled = if job.state == JobState::Processing {
             processing_sweep(sweep_clock(), width)
         } else {
             let fraction = progress_fraction(job.state, job.downloaded, job.total).unwrap_or(0.0);
             (0, (width as f64 * fraction).round() as i32)
         };
-        if end > start {
-            round_rect(
-                dc,
-                &RECT {
-                    left: pad + start,
-                    top: middle - thickness / 2,
-                    right: pad + end,
-                    bottom: middle - thickness / 2 + thickness,
-                },
-                thickness / 2,
-                state_fill(&palette, job.state),
-                None,
-            );
-        }
-        let colour = detail_colour(&palette, job.state);
-        let detail = RECT {
-            left: pad,
-            top: y + s(38),
-            right: client.right - pad,
-            bottom: y + s(54),
-        };
-        text_at(
+        paint_modern_bar(
             dc,
-            card.small,
-            colour,
-            &card_detail(job),
-            detail,
-            DT_LEFT | DT_VCENTER,
+            card,
+            (pad, y, width),
+            filled,
+            state_fill(&palette, job.state),
+            (&card_detail(job), detail_colour(&palette, job.state)),
         );
         y += s(MODERN_ROW);
     }
+    if let CardKind::Update(update) = card.kind {
+        if let Some(progress) = update.progress() {
+            let name = RECT {
+                left: pad,
+                top: y,
+                right: client.right - pad,
+                bottom: y + s(24),
+            };
+            text_at(
+                dc,
+                card.strong,
+                palette.text,
+                &progress.message,
+                name,
+                DT_LEFT | DT_VCENTER,
+            );
+            paint_modern_bar(
+                dc,
+                card,
+                (pad, y, width),
+                update_bar(progress, width),
+                state_fill(&palette, JobState::Downloading),
+                (&update_detail(progress), palette.secondary),
+            );
+            y += s(MODERN_ROW);
+        }
+    }
+    y = paint_notes(
+        dc,
+        card.kind,
+        card.body,
+        palette.secondary,
+        (pad, client.right - pad),
+        y,
+        d,
+    );
 
-    // The footer: the actions, the one that opens the file in the accent colour. A
+    // The footer: the actions, the primary one in the accent colour. A
     // button's window reaches its focus ring past the face.
     let ring = s(FOCUS_MARGIN);
     let mut x = pad;
@@ -1132,8 +1381,68 @@ unsafe fn paint_modern(dc: HDC, client: RECT, card: &ModernCard) -> Vec<Control>
     controls
 }
 
+/// Paints the bar of a Modern card's row at (`left`, `top`), `width` wide and filled from and to the
+/// offsets `filled`, and the line under it.
+unsafe fn paint_modern_bar(
+    dc: HDC,
+    card: &ModernCard,
+    (left, top, width): (i32, i32, i32),
+    (start, end): (i32, i32),
+    fill: u32,
+    (detail, colour): (&str, u32),
+) {
+    let s = |value: i32| scale(value, card.dpi);
+    // A 1 px track with a 3 px rounded fill on it, as the list's bar.
+    let line = s(1).max(1);
+    let thickness = s(3).max(3);
+    let middle = top + s(32);
+    fill_colour(
+        dc,
+        &RECT {
+            left,
+            top: middle - line / 2,
+            right: left + width,
+            bottom: middle - line / 2 + line,
+        },
+        card.colours.palette.strong_stroke,
+    );
+    if end > start {
+        round_rect(
+            dc,
+            &RECT {
+                left: left + start,
+                top: middle - thickness / 2,
+                right: left + end,
+                bottom: middle - thickness / 2 + thickness,
+            },
+            thickness / 2,
+            fill,
+            None,
+        );
+    }
+    let area = RECT {
+        left,
+        top: top + s(38),
+        right: left + width,
+        bottom: top + s(54),
+    };
+    text_at(dc, card.small, colour, detail, area, DT_LEFT | DT_VCENTER);
+}
+
+/// From where to where the bar of an update is filled in a track of `width`: its share, or the
+/// moving part of work whose end is not known.
+fn update_bar(progress: &UpdateProgress, width: i32) -> (i32, i32) {
+    match progress.total {
+        Some(total) if total > 0 => {
+            let fraction = (progress.downloaded as f64 / total as f64).min(1.0);
+            (0, (width as f64 * fraction).round() as i32)
+        }
+        _ => processing_sweep(sweep_clock(), width),
+    }
+}
+
 /// Paints the face of one of a Modern card's buttons into `area` of `dc`: a glyph on the
-/// plate the pointer earns, or a footer button, the one that opens the file in the accent
+/// plate the pointer earns, or a footer button, the primary one in the accent
 /// colour.
 unsafe fn paint_modern_control(
     dc: HDC,
@@ -1186,7 +1495,10 @@ unsafe fn paint_modern_control(
                 &characters,
                 None,
                 ButtonState {
-                    primary: matches!(control.action, CardAction::OpenFile(_)),
+                    primary: matches!(
+                        control.action,
+                        CardAction::OpenFile(_) | CardAction::RestartNow
+                    ),
                     disabled: false,
                     pressed: face.pressed && face.hot,
                     hot: face.hot,
@@ -1235,14 +1547,28 @@ unsafe fn paint_card(card: &CardUi, dc: HDC, snapshot: &AppSnapshot, colours: &C
     FrameRect(dc, &client, frame);
     DeleteObject(frame as HGDIOBJ);
     let mut controls = Vec::new();
-    let pad = scale(14, d);
+    let pad = scale(PAD, d);
     let jobs = card_jobs(&card.kind, snapshot);
     let title = card_title(&card.kind, snapshot);
-    let countdown = matches!(card.kind, CardKind::Countdown);
+    // These cards list no downloads.
+    let bare = matches!(card.kind, CardKind::Countdown | CardKind::Update(_));
+    // A completion card is always on top; its pin means "stay until closed".
+    let held = if matches!(card.kind, CardKind::Done(_)) {
+        card.keep
+    } else {
+        card.pinned
+    };
+    let glyphs = header_glyphs(&card.kind, held);
     let header = RECT {
         left: pad,
         top: 0,
-        right: client.right - pad - if countdown { 0 } else { scale(72, d) },
+        right: client.right
+            - pad
+            - match glyphs.len() {
+                0 => 0,
+                1 => scale(24, d),
+                _ => scale(72, d),
+            },
         bottom: scale(HEADER, d),
     };
     text_at(
@@ -1256,13 +1582,6 @@ unsafe fn paint_card(card: &CardUi, dc: HDC, snapshot: &AppSnapshot, colours: &C
     // Header glyphs: close, pin and expand (job and panel cards), right to left.
     let glyph = scale(24, d);
     let mut x = client.right - pad + scale(6, d) - glyph;
-    // A completion card is always on top; its pin means "stay until closed".
-    let held = if matches!(card.kind, CardKind::Done(_)) {
-        card.keep
-    } else {
-        card.pinned
-    };
-    let glyphs = header_glyphs(&card.kind, held);
     for (symbol, action, marked, name) in glyphs {
         controls.push(Control {
             rect: RECT {
@@ -1280,7 +1599,8 @@ unsafe fn paint_card(card: &CardUi, dc: HDC, snapshot: &AppSnapshot, colours: &C
     // The controls are listed in reading order, which is the order Tab visits them in.
     controls.reverse();
     let mut y = scale(HEADER, d);
-    if jobs.is_empty() && !countdown {
+    let width = client.right - 2 * pad;
+    if jobs.is_empty() && !bare {
         let rect = RECT {
             left: pad,
             top: y,
@@ -1326,55 +1646,64 @@ unsafe fn paint_card(card: &CardUi, dc: HDC, snapshot: &AppSnapshot, colours: &C
                 look: Look::Glyph(glyph, true),
             });
         }
-        let bar = RECT {
-            left: pad,
-            top: y + scale(28, d),
-            right: client.right - pad,
-            bottom: y + scale(32, d),
-        };
-        fill(dc, bar, colours.track);
-        if colours.contrast {
-            // The track is the window's colour; the outline keeps the bar visible.
-            let outline = CreateSolidBrush(colours.line);
-            FrameRect(dc, &bar, outline);
-            DeleteObject(outline as HGDIOBJ);
-        }
         let filled = if job.state == JobState::Processing {
-            let (start, end) = processing_sweep(sweep_clock(), bar.right - bar.left);
-            RECT {
-                left: bar.left + start,
-                right: bar.left + end,
-                ..bar
-            }
+            processing_sweep(sweep_clock(), width)
         } else {
             let fraction = match (job.state, job.total) {
                 (JobState::Completed, _) => 1.0,
                 (_, Some(total)) if total > 0 => (job.downloaded as f64 / total as f64).min(1.0),
                 _ => 0.0,
             };
-            RECT {
-                right: bar.left + ((bar.right - bar.left) as f64 * fraction) as i32,
-                ..bar
-            }
+            (0, (width as f64 * fraction) as i32)
         };
-        fill(dc, filled, state_colour(job, colours));
-        let detail = card_detail(job);
-        let detail_rect = RECT {
-            left: pad,
-            top: y + scale(34, d),
-            right: client.right - pad,
-            bottom: y + scale(50, d),
-        };
-        text_at(
+        paint_classic_bar(
+            card,
             dc,
-            card.font,
-            colours.muted,
-            &detail,
-            detail_rect,
-            DT_LEFT | DT_VCENTER,
+            colours,
+            (pad, y, width),
+            filled,
+            state_colour(job, colours),
+            &card_detail(job),
         );
         y += scale(ROW, d);
     }
+    if let CardKind::Update(update) = &card.kind {
+        if let Some(progress) = update.progress() {
+            let name = RECT {
+                left: pad,
+                top: y + scale(6, d),
+                right: client.right - pad,
+                bottom: y + scale(24, d),
+            };
+            text_at(
+                dc,
+                card.bold,
+                colours.text,
+                &progress.message,
+                name,
+                DT_LEFT | DT_VCENTER,
+            );
+            paint_classic_bar(
+                card,
+                dc,
+                colours,
+                (pad, y, width),
+                update_bar(progress, width),
+                colours.accent,
+                &update_detail(progress),
+            );
+            y += scale(ROW, d);
+        }
+    }
+    y = paint_notes(
+        dc,
+        &card.kind,
+        card.font,
+        colours.muted,
+        (pad, client.right - pad),
+        y,
+        d,
+    );
     // Footer actions.
     let footer_top = y + scale(4, d);
     let button_h = scale(28, d);
@@ -1399,6 +1728,53 @@ unsafe fn paint_card(card: &CardUi, dc: HDC, snapshot: &AppSnapshot, colours: &C
     }
     SelectObject(dc, previous);
     Painted { title, controls }
+}
+
+/// Paints the bar of a Classic card's row at (`left`, `top`), `width` wide and filled from and to the
+/// offsets `filled`, and the line under it.
+unsafe fn paint_classic_bar(
+    card: &CardUi,
+    dc: HDC,
+    colours: &Colours,
+    (left, top, width): (i32, i32, i32),
+    (start, end): (i32, i32),
+    colour: u32,
+    detail: &str,
+) {
+    let s = |value: i32| scale(value, card.dpi);
+    let bar = RECT {
+        left,
+        top: top + s(28),
+        right: left + width,
+        bottom: top + s(32),
+    };
+    fill(dc, bar, colours.track);
+    if colours.contrast {
+        // The track is the window's colour; the outline keeps the bar visible.
+        let outline = CreateSolidBrush(colours.line);
+        FrameRect(dc, &bar, outline);
+        DeleteObject(outline as HGDIOBJ);
+    }
+    let filled = RECT {
+        left: left + start,
+        right: left + end,
+        ..bar
+    };
+    fill(dc, filled, colour);
+    let area = RECT {
+        left,
+        top: top + s(34),
+        right: left + width,
+        bottom: top + s(50),
+    };
+    text_at(
+        dc,
+        card.font,
+        colours.muted,
+        detail,
+        area,
+        DT_LEFT | DT_VCENTER,
+    );
 }
 
 /// Draws one control on the face of its push button, when the button asks to be painted.
@@ -1730,6 +2106,10 @@ unsafe fn close_card(hwnd: HWND) {
 unsafe fn run_action(card: &mut CardUi, action: CardAction) {
     match action {
         CardAction::Close => close_card(card.hwnd),
+        CardAction::RestartNow => {
+            crate::update::restart_now(card.app.clone());
+            refresh_update(card);
+        }
         CardAction::CancelCountdown => {
             let stopped = match card.app.snapshot().completion_countdown {
                 Some(CompletionCountdown { queue_id, .. }) => card
@@ -1792,6 +2172,22 @@ unsafe fn run_action(card: &mut CardUi, action: CardAction) {
             close_card(card.hwnd);
         }
     }
+}
+
+/// Has the card of an update show what the update does now; false when that is nothing.
+unsafe fn refresh_update(card: &mut CardUi) -> bool {
+    let CardKind::Update(shown) = &mut card.kind else {
+        return true;
+    };
+    let Some(now) = UpdateCard::of(&card.app) else {
+        return false;
+    };
+    if *shown != now {
+        *shown = now;
+        describe(card);
+        InvalidateRect(card.hwnd, null(), 0);
+    }
+    true
 }
 
 unsafe extern "system" fn card_proc(
@@ -1885,10 +2281,11 @@ unsafe extern "system" fn card_proc(
             run_action(card, action);
             0
         }
-        // Alt+Tab and the taskbar activate the countdown, whose keyboard is on Cancel then.
-        WM_SETFOCUS if matches!(card.kind, CardKind::Countdown) => {
-            if let Some(cancel) = card.controls.first() {
-                SetFocus(cancel.hwnd);
+        // Alt+Tab and the taskbar activate these cards. The keyboard is on the button that
+        // changes nothing then: Cancel, Close or Later.
+        WM_SETFOCUS if matches!(card.kind, CardKind::Countdown | CardKind::Update(_)) => {
+            if let Some(button) = card.controls.last() {
+                SetFocus(button.hwnd);
             }
             0
         }
@@ -1926,6 +2323,7 @@ unsafe extern "system" fn card_proc(
             let over = match card.kind {
                 CardKind::Jobs(_) | CardKind::Done(_) => jobs.is_empty(),
                 CardKind::Countdown => snapshot.completion_countdown.is_none(),
+                CardKind::Update(_) => !refresh_update(card),
                 CardKind::Panel => false,
             };
             if expired || over {
@@ -1940,7 +2338,12 @@ unsafe extern "system" fn card_proc(
             }
             InvalidateRect(hwnd, null(), 0);
             // A processing job's bar moves, so the card repaints often while one is shown.
-            let processing = jobs.iter().any(|job| job.state == JobState::Processing);
+            let processing = match &card.kind {
+                CardKind::Update(update) => {
+                    update.progress().is_some_and(|step| step.total.is_none())
+                }
+                _ => jobs.iter().any(|job| job.state == JobState::Processing),
+            };
             SetTimer(
                 hwnd,
                 TIMER_CARD,
@@ -3113,21 +3516,28 @@ mod tests {
                     },
                 });
                 0
+            } else if let CardKind::Update(update) = kind {
+                update.progress().is_some() as i32
             } else {
                 card_jobs(kind, &snapshot).len().max(1) as i32
-            };
-            let (width, height) = (scale(MODERN_WIDTH, dpi), modern_height(rows, dpi));
-            let client = RECT {
-                left: 0,
-                top: 0,
-                right: width,
-                bottom: height,
             };
             let fonts = [
                 ramp_font(dpi, BODY_PX, false),
                 ramp_font_weight(dpi, BODY_PX, false, FW_SEMIBOLD as i32),
                 ramp_font(dpi, CAPTION_PX, true),
             ];
+            let text_width = scale(MODERN_WIDTH - 2 * MODERN_PAD, dpi);
+            let explained = explained_height(kind, fonts[0], text_width, MODERN_FOOTER, dpi);
+            let (width, height) = (
+                scale(MODERN_WIDTH, dpi),
+                modern_height(rows, dpi) + explained,
+            );
+            let client = RECT {
+                left: 0,
+                top: 0,
+                right: width,
+                bottom: height,
+            };
             let mut controls = Vec::new();
             let pixels = on_white_rect(width, height, |dc| {
                 controls = paint_modern(
@@ -3186,7 +3596,42 @@ mod tests {
             CardAction::Pin => "pin",
             CardAction::Close => "close",
             CardAction::CancelCountdown => "cancel",
+            CardAction::RestartNow => "restart",
         }
+    }
+
+    /// The card of an update that is a third there.
+    fn update_on_its_way() -> CardKind {
+        CardKind::Update(UpdateCard {
+            view: UpdateView::Download(UpdateProgress {
+                version: "10.20.30".into(),
+                message: crate::i18n::ui("Güncelleme indiriliyor", "Downloading the update").into(),
+                downloaded: 111 << 20,
+                total: Some(333 << 20),
+            }),
+            running: 0,
+        })
+    }
+
+    /// The card of an update that is about to be installed.
+    fn update_restarts(message: &str) -> CardKind {
+        CardKind::Update(UpdateCard {
+            view: UpdateView::Restart(UpdateProgress {
+                version: "10.20.30".into(),
+                message: message.into(),
+                downloaded: 0,
+                total: None,
+            }),
+            running: 0,
+        })
+    }
+
+    /// The card of an update that waits while `running` downloads run.
+    fn update_ready(running: usize) -> CardKind {
+        CardKind::Update(UpdateCard {
+            view: UpdateView::Ready("10.20.30".into()),
+            running,
+        })
     }
 
     /// A card of each kind with the downloads it lists and the buttons it paints, in the
@@ -3223,6 +3668,8 @@ mod tests {
                 vec!["expand", "pin", "close", "open file", "open folder"],
             ),
             (CardKind::Countdown, Vec::new(), vec!["cancel"]),
+            (update_on_its_way(), Vec::new(), vec!["close"]),
+            (update_ready(3), Vec::new(), vec!["restart", "close"]),
         ]
     }
 
@@ -3819,7 +4266,8 @@ mod tests {
 
     #[test]
     fn a_classic_card_shows_the_whole_label_of_its_buttons_in_every_language() {
-        let kinds: [fn(&str) -> CardKind; 3] = [jobs, done, |_| CardKind::Panel];
+        let kinds: [fn(&str) -> CardKind; 4] =
+            [jobs, done, |_| CardKind::Panel, |_| update_ready(3)];
         for info in crate::i18n::LANGUAGES {
             for kind in kinds {
                 with_card_in(info.code, kind, 96, false, |card| unsafe {
@@ -3850,6 +4298,129 @@ mod tests {
                 });
             }
         }
+    }
+
+    #[test]
+    fn the_card_of_an_update_shows_its_texts_whole_in_every_language_theme_and_scale() {
+        let views: [fn() -> CardKind; 5] = [
+            update_on_its_way,
+            || {
+                update_restarts(crate::i18n::ui(
+                    "Güncelleme doğrulanıyor",
+                    "Verifying the update",
+                ))
+            },
+            || {
+                update_restarts(crate::i18n::ui(
+                    "Kurulum başlatılıyor",
+                    "Starting the installation",
+                ))
+            },
+            || update_ready(0),
+            || update_ready(128),
+        ];
+        in_each_theme(|in_modern| {
+            for info in crate::i18n::LANGUAGES {
+                for dpi in [96, 120, 144, 192] {
+                    for (index, view) in views.iter().enumerate() {
+                        let mirrored = info.code == "ar";
+                        with_card_in(
+                            info.code,
+                            |_| view(),
+                            dpi,
+                            mirrored,
+                            |fixture| unsafe {
+                                let card = &*fixture.card();
+                                let context = format!("{} dpi={dpi} view {index}", info.code);
+                                let CardKind::Update(update) = &card.kind else {
+                                    panic!("the card of an update")
+                                };
+                                let mut client: RECT = zeroed();
+                                GetClientRect(card.hwnd, &mut client);
+                                let pad = scale(if in_modern { MODERN_PAD } else { PAD }, dpi);
+                                let (left, right) = (pad, client.right - pad);
+                                let dc = GetDC(card.hwnd);
+                                let width_of = |font: HFONT, text: &str| {
+                                    let previous = SelectObject(dc, font as HGDIOBJ);
+                                    let width = label_width(dc, text);
+                                    SelectObject(dc, previous);
+                                    width
+                                };
+
+                                let ready = update.progress().is_none();
+                                let glyphs = card
+                                    .controls
+                                    .iter()
+                                    .filter(|shown| matches!(shown.control.look, Look::Glyph(..)));
+                                let title_end = glyphs
+                                    .map(|shown| shown.control.rect.left)
+                                    .min()
+                                    .unwrap_or(right);
+                                let title = width_of(card.bold, &card.title);
+                                assert!(
+                                    left + title <= title_end,
+                                    "{context}: {} is {title} px wide, from {left} to {title_end}",
+                                    card.title
+                                );
+                                let mut top =
+                                    scale(if in_modern { MODERN_HEADER } else { HEADER }, dpi);
+                                if let Some(progress) = update.progress() {
+                                    let detail = if in_modern { card.small } else { card.font };
+                                    for (font, text) in [
+                                        (card.bold, progress.message.clone()),
+                                        (detail, update_detail(progress)),
+                                    ] {
+                                        let width = width_of(font, &text);
+                                        assert!(
+                                            left + width <= right,
+                                            "{context}: {text}: {width}"
+                                        );
+                                    }
+                                    top += scale(if in_modern { MODERN_ROW } else { ROW }, dpi);
+                                }
+                                let notes = card_notes(&card.kind);
+                                assert!(!notes.is_empty(), "{context}: it says what happens");
+                                for word in notes.iter().flat_map(|note| note.split_whitespace()) {
+                                    let width = width_of(card.font, word);
+                                    assert!(left + width <= right, "{context}: {word}: {width}");
+                                }
+                                let end = paint_notes(
+                                    dc,
+                                    &card.kind,
+                                    card.font,
+                                    0,
+                                    (left, right),
+                                    top,
+                                    dpi,
+                                );
+                                ReleaseDC(card.hwnd, dc);
+                                let labels: Vec<RECT> = card
+                                    .controls
+                                    .iter()
+                                    .filter(|shown| matches!(shown.control.look, Look::Label(_)))
+                                    .map(|shown| shown.control.rect)
+                                    .collect();
+                                assert_eq!(labels.len(), if ready { 2 } else { 0 }, "{context}");
+                                let floor = labels.iter().map(|rect| rect.top).min();
+                                // The space under the texts may hold the focus ring of a button.
+                                let texts = end - scale(NOTE_GAP, dpi);
+                                assert!(
+                                    texts <= floor.unwrap_or(client.bottom),
+                                    "{context}: {texts}"
+                                );
+                                for rect in labels {
+                                    assert!(
+                                        rect.right <= right + scale(FOCUS_MARGIN, dpi)
+                                            && rect.bottom <= client.bottom,
+                                        "{context}: a button leaves the card"
+                                    );
+                                }
+                            },
+                        );
+                    }
+                }
+            }
+        });
     }
 
     #[test]
