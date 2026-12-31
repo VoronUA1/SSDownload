@@ -1096,7 +1096,7 @@ impl WatchedStart {
 }
 
 /// The time since this process was created, also that before `main`. `None` when Windows does not
-/// tell it or the clock was set back meanwhile.
+/// tell it.
 pub fn process_age() -> Option<Duration> {
     age_of(unsafe { GetCurrentProcess() })
 }
@@ -1109,8 +1109,13 @@ fn age_of(process: HANDLE) -> Option<Duration> {
     };
     unsafe { GetSystemTimeAsFileTime(&mut now) };
     let now = u64::from(now.dwLowDateTime) | (u64::from(now.dwHighDateTime) << 32);
-    // Both count in steps of 100 ns.
-    Some(Duration::from_micros(now.checked_sub(created)? / 10))
+    Some(time_between(created, now))
+}
+
+/// The time between two moments that count in steps of 100 ns. This clock moves in ticks, so a
+/// process that has just been created can be ahead of it, and it can be set back.
+fn time_between(created: u64, now: u64) -> Duration {
+    Duration::from_micros(now.abs_diff(created) / 10)
 }
 
 /// Name of the record in the profile that tells a start of the app of the install helper: its
@@ -2863,6 +2868,26 @@ mod tests {
                 assert!(install.start(background));
             }
             assert_eq!(install.finish(), opened, "{hidden} {reopen} {starts:?}");
+        }
+    }
+
+    #[test]
+    fn a_helper_counts_as_new_when_the_clock_is_behind_its_creation() {
+        use std::os::windows::{io::AsRawHandle, process::CommandExt};
+        let created = 134_000_000_000_000_000;
+        assert!(time_between(created, created - 150_000) < Duration::from_millis(20));
+        // A clock that was set back by hours does not let a hung helper hold every start.
+        assert!(time_between(created, created - 2 * 3600 * 10_000_000) > INSTALL_LIMIT);
+
+        for _ in 0..300 {
+            let mut child = std::process::Command::new("cmd")
+                .args(["/c", "exit"])
+                .creation_flags(0x08000000)
+                .spawn()
+                .unwrap();
+            let age = age_of(child.as_raw_handle());
+            child.wait().unwrap();
+            assert!(age.is_some_and(|age| age < Duration::from_secs(60)));
         }
     }
 
