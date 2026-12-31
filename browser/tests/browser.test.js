@@ -4308,6 +4308,42 @@ test("generic branded player frame titles fall back to the tab title even beside
   assert.equal(state.videos[0].titleSource, "tab");
 });
 
+test("segments labelled with the media type of their manifest are no streams of their own", async () => {
+  for (const [manifest, type, segment] of [
+    ["https://cdn.example/film.m3u8", "application/vnd.apple.mpegurl", "https://cdn.example/part-900.ts"],
+    ["https://cdn.example/film.mpd", "application/dash+xml", "https://cdn.example/part-900.m4s"]
+  ]) {
+    const h = backgroundHarness();
+    const pageUrl = "https://site.example/watch";
+    await h.content({ channel: "ssdownload-content", event: "scan", documentId: "doc-1", pageUrl, pageTitle: "Film",
+      players: [{ id: "p1", title: "Film", urls: ["blob:https://site.example/player"], active: true }], sources: [] });
+    for (const [requestId, url] of [["r-1", manifest], ["r-2", segment]]) {
+      const request = { tabId: 7, frameId: 0, documentId: "doc-1", documentUrl: pageUrl, type: "xmlhttprequest", url, requestId };
+      await h.events.beforeHeaders.listeners[0]({ ...request, requestHeaders: [] });
+      await h.events.headers.listeners[0]({ ...request, statusCode: 200, responseHeaders: [{ name: "Content-Type", value: type }] });
+      await h.content({ channel: "ssdownload-content", event: "resource", documentId: "doc-1", pageUrl, sources: [{ url, contentType: "", kind: "url", pageUrl }] });
+    }
+    const { videos } = await h.state(7);
+    assert.deepEqual(videos.map(item => [item.url, item.ambiguous]), [[manifest, false]]);
+  }
+});
+
+test("a video address with a fragment is handed over with the headers of its request", async () => {
+  const h = backgroundHarness();
+  const pageUrl = "https://site.example/watch";
+  const url = "https://cdn.example/film.mp4";
+  const request = { tabId: 7, frameId: 0, documentId: "doc-1", documentUrl: pageUrl, type: "media", url, requestId: "r-1" };
+  await h.events.beforeHeaders.listeners[0]({ ...request, requestHeaders: [{ name: "Referer", value: pageUrl }] });
+  await h.events.headers.listeners[0]({ ...request, statusCode: 206, responseHeaders: [{ name: "Content-Type", value: "video/mp4" }] });
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "doc-1", pageUrl, pageTitle: "Film",
+    players: [{ id: "p1", title: "Film", urls: [`${url}#t=10`], active: true }],
+    sources: [{ url: `${url}#t=10`, contentType: "video/mp4", kind: "url", playerId: "p1", pageUrl }] });
+  const { videos } = await h.state(7);
+  await h.menu(`ssdownload-candidate:${videos.find(item => item.playerId === "p1").videoId}`, { tab: { id: 7, url: pageUrl } });
+  const { request: handed } = h.nativeRequests.find(entry => entry?.action?.type === "browser_media").action;
+  assert.equal(handed.referer, pageUrl);
+});
+
 test("ad elements known only by their title leave the film its name and are marked as ads", async () => {
   const h = backgroundHarness();
   const film = "https://cdn.example/film.mp4";

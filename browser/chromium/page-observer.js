@@ -115,7 +115,8 @@
       }
       if (text.length > LIMIT) return;
       const trimmed=text.trimStart();
-      const kind=trimmed.startsWith("#EXTM3U")?"hls":(/<MPD(?:\s|>)/i.test(trimmed.slice(0,2048)) || /dash\+xml|\.mpd(?:$|[?#])/i.test(`${type} ${base}`))?"dash":null;
+      const named=/dash\+xml|\.mpd(?:$|[?#])/i.test(`${type} ${base}`);
+      const kind=trimmed.startsWith("#EXTM3U")?"hls":/<(?:[\w.-]+:)?MPD(?:\s|>)/i.test(named?trimmed:trimmed.slice(0,2048))?"dash":null;
       if(!kind) return;
       if(kind==="hls") rememberPlaylistEntries(text,base);
       const raw=kind==="hls"?hlsRelations(text,base):dashRelations(text,base);
